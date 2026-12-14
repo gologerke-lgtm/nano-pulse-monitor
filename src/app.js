@@ -1,31 +1,75 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const { snapshot } = require('./metrics');
+const {
+  snapshot,
+  TelemetryRingBuffer,
+  AlertEvaluator,
+  toPrometheus
+} = require('./metrics');
 
-function createApp() {
+const INDEX_HTML = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+
+function createApp(options = {}) {
+  const history = new TelemetryRingBuffer(options.historyCapacity || 60);
+  const evaluator = new AlertEvaluator(options.alerts);
+
+  function collect() {
+    const snap = snapshot();
+    history.push(snap);
+    const newAlerts = evaluator.evaluate(snap);
+    if (typeof options.onAlert === 'function') {
+      for (const alert of newAlerts) options.onAlert(alert);
+    }
+    return snap;
+  }
+
   return http.createServer((req, res) => {
-    if (req.url === '/') {
-      const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'));
-      res.writeHead(200, { 'Content-Type': 'text/html' });
-      return res.end(html);
+    if (req.url === '/' || req.url === '/index.html') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end(INDEX_HTML);
     }
-    if (req.url === '/api/snapshot') {
+
+    if (req.url === '/health') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify(snapshot()));
+      return res.end(JSON.stringify({ status: 'ok', uptimeSec: Math.floor(process.uptime()) }));
     }
+
+    if (req.url === '/api/snapshot') {
+      const snap = collect();
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify(snap));
+    }
+
+    if (req.url === '/api/history') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ count: history.all().length, samples: history.all() }));
+    }
+
+    if (req.url === '/api/alerts') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ thresholds: evaluator.thresholds, alerts: evaluator.getAlerts() }));
+    }
+
+    if (req.url === '/metrics') {
+      const snap = collect();
+      res.writeHead(200, { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8' });
+      return res.end(toPrometheus(snap));
+    }
+
     if (req.url === '/events') {
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',
         'Cache-Control': 'no-cache',
         'Connection': 'keep-alive'
       });
-      const send = () => res.write(`data: ${JSON.stringify(snapshot())}\n\n`);
+      const send = () => res.write(`data: ${JSON.stringify(collect())}\n\n`);
       send();
       const timer = setInterval(send, 1000);
       req.on('close', () => clearInterval(timer));
       return;
     }
+
     res.writeHead(404).end();
   });
 }
@@ -33,4 +77,5 @@ function createApp() {
 if (require.main === module) {
   createApp().listen(4100, () => console.log('Nano Pulse running on http://localhost:4100'));
 }
+
 module.exports = { createApp };

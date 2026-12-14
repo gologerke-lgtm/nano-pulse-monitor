@@ -4,53 +4,171 @@
   <meta charset="UTF-8" />
   <title>Nano Pulse — Live System Monitor</title>
   <style>
-    body { font-family: system-ui, sans-serif; background: #090d16; color: #e2e8f0; max-width: 820px; margin: 32px auto; padding: 0 20px; }
-    h1 { color: #38bdf8; margin-bottom: 4px; }
+    body { font-family: system-ui, sans-serif; background: #090d16; color: #e2e8f0; max-width: 900px; margin: 32px auto; padding: 0 20px; }
+    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+    h1 { color: #38bdf8; margin: 0; }
+    .badge { font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: #052e16; color: #4ade80; border: 1px solid #166534; }
+    .badge.warn { background: #450a0a; color: #f87171; border-color: #991b1b; }
     .sub { color: #94a3b8; font-size: 14px; margin-bottom: 24px; }
-    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 20px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 14px; margin-bottom: 20px; }
     .card { background: #111827; border: 1px solid #1f2937; border-radius: 10px; padding: 16px; }
     .label { font-size: 12px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em; }
-    .val { font-size: 28px; font-weight: 700; color: #f8fafc; margin-top: 6px; }
-    canvas { width: 100%; height: 140px; background: #020617; border-radius: 8px; border: 1px solid #1e293b; }
+    .val { font-size: 26px; font-weight: 700; color: #f8fafc; margin-top: 6px; }
+    .hint { font-size: 12px; color: #64748b; margin-top: 4px; }
+    canvas { width: 100%; height: 150px; background: #020617; border-radius: 8px; border: 1px solid #1e293b; margin-bottom: 20px; }
+    .alerts-box { background: #111827; border: 1px solid #1f2937; border-radius: 10px; padding: 16px; }
+    .alerts-title { font-size: 12px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 10px; display: flex; justify-content: space-between; }
+    .alert-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+    .alert-item { font-size: 13px; padding: 8px 12px; border-radius: 6px; background: #1f1215; border: 1px solid #7f1d1d; color: #fca5a5; display: flex; justify-content: space-between; }
+    .empty { font-size: 13px; color: #64748b; }
   </style>
 </head>
 <body>
-  <h1>Nano Pulse Monitor</h1>
-  <div class="sub" id="meta">Connecting to telemetry stream...</div>
+  <div class="header">
+    <h1>Nano Pulse Monitor</h1>
+    <span id="statusBadge" class="badge">HEALTHY</span>
+  </div>
+  <div id="meta" class="sub">Connecting to live telemetry stream...</div>
+
   <div class="grid">
-    <div class="card"><div class="label">CPU Usage</div><div class="val" id="cpu">--%</div></div>
-    <div class="card"><div class="label">Memory</div><div class="val" id="mem">--%</div></div>
-    <div class="card"><div class="label">Load Avg (1m)</div><div class="val" id="load">--</div></div>
+    <div class="card">
+      <div class="label">CPU Usage</div>
+      <div id="cpu" class="val">--%</div>
+      <div id="load" class="hint">Load: --</div>
+    </div>
+    <div class="card">
+      <div class="label">System Memory</div>
+      <div id="mem" class="val">--%</div>
+      <div id="memDetail" class="hint">-- / -- MB</div>
+    </div>
+    <div class="card">
+      <div class="label">Event-Loop Lag (p99)</div>
+      <div id="loopP99" class="val">-- ms</div>
+      <div id="loopP50" class="hint">p50: -- ms · max: -- ms</div>
+    </div>
+    <div class="card">
+      <div class="label">Node Process RSS</div>
+      <div id="rss" class="val">-- MB</div>
+      <div class="hint">Endpoints: /metrics · /health</div>
+    </div>
   </div>
-  <div class="card">
-    <div class="label" style="margin-bottom:10px">Real-Time CPU &amp; Memory History</div>
-    <canvas id="chart" width="760" height="140"></canvas>
+
+  <canvas id="chart" width="860" height="150"></canvas>
+
+  <div class="alerts-box">
+    <div class="alerts-title">
+      <span>Threshold Alerts</span>
+      <span id="alertCount">0 active</span>
+    </div>
+    <ul id="alertList" class="alert-list">
+      <li class="empty">All metrics within safe operating thresholds.</li>
+    </ul>
   </div>
+
   <script>
-    const cpuHist = [], memHist = [], ctx = chart.getContext('2d');
+    const meta = document.getElementById('meta');
+    const cpu = document.getElementById('cpu');
+    const load = document.getElementById('load');
+    const mem = document.getElementById('mem');
+    const memDetail = document.getElementById('memDetail');
+    const loopP99 = document.getElementById('loopP99');
+    const loopP50 = document.getElementById('loopP50');
+    const rss = document.getElementById('rss');
+    const statusBadge = document.getElementById('statusBadge');
+    const alertCount = document.getElementById('alertCount');
+    const alertList = document.getElementById('alertList');
+    const ctx = document.getElementById('chart').getContext('2d');
+
+    const cpuHist = [];
+    const memHist = [];
+
     function draw() {
-      ctx.clearRect(0, 0, 760, 140);
+      ctx.clearRect(0, 0, 860, 150);
       const plot = (arr, color) => {
-        ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
         arr.forEach((v, i) => {
-          const x = (i / 59) * 760, y = 135 - (v / 100) * 125;
+          const x = (i / 59) * 840 + 10;
+          const y = 140 - (Math.min(100, Math.max(0, v)) / 100) * 130;
           i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
         });
         ctx.stroke();
       };
-      plot(memHist, '#a855f7'); plot(cpuHist, '#38bdf8');
+      plot(memHist, '#a855f7');
+      plot(cpuHist, '#38bdf8');
     }
-    const es = new EventSource('/events');
-    es.onmessage = e => {
-      const d = JSON.parse(e.data);
-      meta.textContent = `${d.host} (${d.platform}) • Uptime: ${d.uptimeSec}s • Updated: ${d.ts}`;
+
+    function renderSnapshot(d, pushHistory = true) {
+      meta.textContent = `${d.host} (${d.platform}) · Uptime: ${d.uptimeSec}s · Updated: ${d.ts}`;
       cpu.textContent = `${d.cpuPct}%`;
-      mem.textContent = `${d.memPct}% (${d.memUsedMb}/${d.memTotalMb} MB)`;
-      load.textContent = d.loadAvg[0];
-      cpuHist.push(d.cpuPct); memHist.push(d.memPct);
-      if (cpuHist.length > 60) { cpuHist.shift(); memHist.shift(); }
-      draw();
-    };
+      load.textContent = `Load avg: ${d.loadAvg.join(', ')}`;
+      mem.textContent = `${d.memPct}%`;
+      memDetail.textContent = `${d.memUsedMb} / ${d.memTotalMb} MB`;
+      if (d.eventLoopLag) {
+        loopP99.textContent = `${d.eventLoopLag.p99Ms} ms`;
+        loopP50.textContent = `p50: ${d.eventLoopLag.p50Ms} ms · max: ${d.eventLoopLag.maxMs} ms`;
+      }
+      if (typeof d.processRssMb === 'number') {
+        rss.textContent = `${d.processRssMb} MB`;
+      }
+      if (pushHistory) {
+        cpuHist.push(d.cpuPct);
+        memHist.push(d.memPct);
+        if (cpuHist.length > 60) { cpuHist.shift(); memHist.shift(); }
+        draw();
+      }
+    }
+
+    async function refreshAlerts() {
+      try {
+        const data = await fetch('/api/alerts').then((r) => r.json());
+        const alerts = data.alerts || [];
+        alertCount.textContent = `${alerts.length} recorded`;
+        alertList.replaceChildren();
+
+        if (alerts.length === 0) {
+          statusBadge.textContent = 'HEALTHY';
+          statusBadge.classList.remove('warn');
+          const li = document.createElement('li');
+          li.className = 'empty';
+          li.textContent = 'All metrics within safe operating thresholds.';
+          alertList.appendChild(li);
+          return;
+        }
+
+        statusBadge.textContent = `${alerts.length} ALERT${alerts.length > 1 ? 'S' : ''}`;
+        statusBadge.classList.add('warn');
+        alerts.slice().reverse().slice(0, 5).forEach((a) => {
+          const li = document.createElement('li');
+          li.className = 'alert-item';
+          const msg = document.createElement('span');
+          msg.textContent = a.message;
+          const time = document.createElement('span');
+          time.textContent = new Date(a.ts).toLocaleTimeString();
+          li.append(msg, time);
+          alertList.appendChild(li);
+        });
+      } catch {}
+    }
+
+    // Pre-populate chart from rolling ring buffer
+    fetch('/api/history')
+      .then((r) => r.json())
+      .then((h) => {
+        (h.samples || []).forEach((s) => {
+          cpuHist.push(s.cpuPct);
+          memHist.push(s.memPct);
+        });
+        draw();
+      })
+      .catch(() => {});
+
+    refreshAlerts();
+    setInterval(refreshAlerts, 5000);
+
+    const es = new EventSource('/events');
+    es.onmessage = (e) => renderSnapshot(JSON.parse(e.data), true);
   </script>
 </body>
 </html>
