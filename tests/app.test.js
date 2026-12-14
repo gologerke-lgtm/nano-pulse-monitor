@@ -134,3 +134,32 @@ test("CLI --help outputs usage flags cleanly", () => {
   assert.match(out, /--pids/);
   assert.match(out, /--webhook/);
 });
+
+test("GET /metrics exposes Prometheus text exposition format", async () => {
+  const { monitor, server } = createPulseServer({
+    intervalMs: 100,
+    diskPaths: ["/"],
+    pids: [process.pid],
+  });
+  await new Promise((resolve) => server.listen(0, resolve));
+  const { port } = server.address();
+
+  await new Promise((resolve) => {
+    const off = monitor.onSample(() => {
+      off();
+      resolve();
+    });
+    monitor.start();
+  });
+
+  const res = await fetch("http://127.0.0.1:" + port + "/metrics");
+  assert.equal(res.status, 200);
+  assert.ok(res.headers.get("content-type").includes("text/plain; version=0.0.4"));
+  const body = await res.text();
+  assert.ok(body.includes("# TYPE nano_pulse_up gauge"));
+  assert.ok(body.includes("nano_pulse_disk_used_percent{path=\"/\"}"));
+  assert.ok(body.includes("nano_pulse_watched_pid_up{pid=\"" + process.pid + "\"} 1"));
+
+  monitor.stop();
+  await new Promise((resolve) => server.close(resolve));
+});

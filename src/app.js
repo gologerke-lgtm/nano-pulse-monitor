@@ -1,7 +1,8 @@
-const http = require('node:http');
-const { PulseMonitor } = require('./monitor');
-const { AlertManager } = require('./alerts');
-const { DASHBOARD_HTML } = require('./dashboard');
+const http = require("node:http");
+const { PulseMonitor } = require("./monitor");
+const { AlertManager } = require("./alerts");
+const { DASHBOARD_HTML } = require("./dashboard");
+const { formatPrometheus } = require("./metrics");
 
 function createPulseServer(options = {}) {
   const monitor = new PulseMonitor(options);
@@ -17,7 +18,7 @@ function createPulseServer(options = {}) {
     const enriched = { ...snap, alertEvents };
     latest = enriched;
 
-    const payload = `data: ${JSON.stringify(enriched)}\n\n`;
+    const payload = "data: " + JSON.stringify(enriched) + "\n\n";
     for (const res of sseClients) {
       res.write(payload);
     }
@@ -25,41 +26,52 @@ function createPulseServer(options = {}) {
   });
 
   const server = http.createServer((req, res) => {
-    if (req.url === '/') {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    if (req.url === "/") {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(DASHBOARD_HTML);
       return;
     }
 
-    if (req.url === '/events') {
+    if (req.url === "/events") {
       res.writeHead(200, {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache',
-        Connection: 'keep-alive',
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache",
+        Connection: "keep-alive",
       });
-      res.write(': connected\n\n');
+      res.write(": connected\n\n");
       if (latest) {
-        res.write(`data: ${JSON.stringify(latest)}\n\n`);
+        res.write("data: " + JSON.stringify(latest) + "\n\n");
       }
       sseClients.add(res);
-      req.on('close', () => sseClients.delete(res));
+      req.on("close", () => sseClients.delete(res));
       return;
     }
 
-    if (req.url === '/health') {
+    if (req.url === "/health") {
       if (!latest) {
-        res.writeHead(503, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ status: 'INITIALIZING' }));
+        res.writeHead(503, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ status: "INITIALIZING" }));
         return;
       }
-      const code = latest.status === 'HEALTHY' ? 200 : 503;
-      res.writeHead(code, { 'Content-Type': 'application/json' });
+      const code = latest.status === "HEALTHY" ? 200 : 503;
+      res.writeHead(code, { "Content-Type": "application/json" });
       res.end(JSON.stringify(latest, null, 2));
       return;
     }
 
-    if (req.url === '/alerts') {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
+    if (req.url === "/metrics") {
+      if (!latest) {
+        res.writeHead(503, { "Content-Type": "text/plain; charset=utf-8" });
+        res.end("# INITIALIZING\n");
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "text/plain; version=0.0.4; charset=utf-8" });
+      res.end(formatPrometheus(latest));
+      return;
+    }
+
+    if (req.url === "/alerts") {
+      res.writeHead(200, { "Content-Type": "application/json" });
       res.end(
         JSON.stringify(
           {
@@ -73,8 +85,8 @@ function createPulseServer(options = {}) {
       return;
     }
 
-    res.writeHead(404, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: 'Not Found' }));
+    res.writeHead(404, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: "Not Found" }));
   });
 
   const origClose = server.close.bind(server);

@@ -32,8 +32,10 @@ node bin/cli.js --port 3000 --disks / --pids $$ --endpoints https://example.com
 - `GET /events` — Server-Sent Events (`text/event-stream`) live telemetry stream
 - `GET /health` — Latest JSON snapshot (`200` when `HEALTHY`, `503` when `DEGRADED`)
 - `GET /alerts` — Active alerts and recent `TRIGGERED`/`RESOLVED` event history
+- `GET /metrics` — Prometheus-compatible (`text/plain; version=0.0.4`) metrics exposition
 
 ## Testing
 ```bash
 npm test
+npm run stress
 ```
