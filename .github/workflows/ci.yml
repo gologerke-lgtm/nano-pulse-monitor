@@ -16,11 +16,24 @@ jobs:
     steps:
       - name: Checkout nano-pulse-monitor
         uses: actions/checkout@v4
+        with:
+          path: nano-pulse-monitor
+
+      - name: Checkout nano-shield
+        uses: actions/checkout@v4
+        with:
+          repository: gologerke-lgtm/nano-shield
+          path: nano-shield
 
       - name: Setup Node.js ${{ matrix.node-version }}
         uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
 
+      - name: Install local sibling dependencies
+        working-directory: nano-pulse-monitor
+        run: npm install --no-save ../nano-shield
+
       - name: Run tests
+        working-directory: nano-pulse-monitor
         run: npm test
