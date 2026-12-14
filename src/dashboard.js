@@ -3,7 +3,7 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>nano-pulse-monitor</title>
+  <title>nano-pulse-monitor v1.1.0</title>
   <style>
     :root { --bg: #0d1117; --card: #161b22; --border: #30363d; --text: #e6edf3; --muted: #8b949e; --ok: #3fb950; --warn: #f85149; --accent: #58a6ff; }
     * { box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
@@ -14,11 +14,12 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     .badge { padding: 4px 12px; border-radius: 999px; font-weight: bold; font-size: 13px; }
     .HEALTHY { background: rgba(63,185,80,0.15); color: var(--ok); border: 1px solid var(--ok); }
     .DEGRADED { background: rgba(248,81,73,0.15); color: var(--warn); border: 1px solid var(--warn); }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-bottom: 24px; }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
-    .label { color: var(--muted); font-size: 12px; text-transform: uppercase; margin-bottom: 8px; }
+    .label { color: var(--muted); font-size: 12px; text-transform: uppercase; margin-bottom: 8px; display: flex; justify-content: space-between; }
     .val { font-size: 26px; font-weight: bold; }
     .sub { color: var(--muted); font-size: 12px; margin-top: 6px; }
+    .spark { width: 100%; height: 42px; margin-top: 12px; display: block; overflow: visible; }
     table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
     th, td { text-align: left; padding: 12px 16px; border-bottom: 1px solid var(--border); font-size: 14px; }
     th { color: var(--muted); font-size: 12px; text-transform: uppercase; }
@@ -27,7 +28,7 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
 <body>
   <header>
     <div>
-      <strong style="font-size:18px;">NANO PULSE MONITOR</strong>
+      <strong style="font-size:18px;">NANO PULSE MONITOR <span style="color:var(--muted);font-size:13px;">v1.1.0</span></strong>
       <div class="sub" id="ts">Connecting to /events stream...</div>
     </div>
     <div class="meta">
@@ -36,26 +37,84 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     </div>
   </header>
   <div class="grid">
-    <div class="card"><div class="label">Process CPU</div><div class="val" id="cpu">--%</div><div class="sub" id="load">Load: --</div></div>
-    <div class="card"><div class="label">System Memory</div><div class="val" id="mem">--%</div><div class="sub" id="rss">RSS: -- MB</div></div>
-    <div class="card"><div class="label">Event Loop p99</div><div class="val" id="lag">-- ms</div><div class="sub" id="uptime">Uptime: --s</div></div>
+    <div class="card">
+      <div class="label"><span>Process CPU</span><span id="cpu-range">60s</span></div>
+      <div class="val" id="cpu">--%</div>
+      <div class="sub" id="load">Load: --</div>
+      <svg id="spark-cpu" class="spark" viewBox="0 0 240 42" preserveAspectRatio="none"></svg>
+    </div>
+    <div class="card">
+      <div class="label"><span>System Memory</span><span id="mem-range">60s</span></div>
+      <div class="val" id="mem">--%</div>
+      <div class="sub" id="rss">RSS: -- MB</div>
+      <svg id="spark-mem" class="spark" viewBox="0 0 240 42" preserveAspectRatio="none"></svg>
+    </div>
+    <div class="card">
+      <div class="label"><span>Event Loop p99</span><span id="lag-range">60s</span></div>
+      <div class="val" id="lag">-- ms</div>
+      <div class="sub" id="uptime">Uptime: --s</div>
+      <svg id="spark-lag" class="spark" viewBox="0 0 240 42" preserveAspectRatio="none"></svg>
+    </div>
   </div>
   <table>
     <thead><tr><th>Endpoint</th><th>Status</th><th>Latency</th></tr></thead>
     <tbody id="probes"><tr><td colspan="3" style="color:var(--muted)">No active probes</td></tr></tbody>
   </table>
   <script>
+    const MAX_TICKS = 60;
+    const history = { cpu: [], mem: [], lag: [] };
+
+    function pushTick(arr, val) {
+      arr.push(Number(val) || 0);
+      if (arr.length > MAX_TICKS) arr.shift();
+    }
+
+    function drawSpark(svgId, data, color, fixedMax) {
+      const svg = document.getElementById(svgId);
+      if (!svg || data.length === 0) return;
+      const w = 240, h = 42, pad = 3;
+      const min = 0;
+      const max = fixedMax || Math.max(...data, 1);
+      const span = Math.max(max - min, 0.001);
+      const stepX = w / (MAX_TICKS - 1);
+      const offset = MAX_TICKS - data.length;
+
+      const pts = data.map((v, i) => {
+        const x = ((offset + i) * stepX).toFixed(1);
+        const norm = Math.min(Math.max((v - min) / span, 0), 1);
+        const y = (h - pad - norm * (h - pad * 2)).toFixed(1);
+        return x + ',' + y;
+      });
+
+      const firstX = (offset * stepX).toFixed(1);
+      const area = firstX + ',' + h + ' ' + pts.join(' ') + ' ' + w + ',' + h;
+
+      svg.innerHTML =
+        '<polygon points="' + area + '" fill="' + color + '" fill-opacity="0.14" />' +
+        '<polyline points="' + pts.join(' ') + '" fill="none" stroke="' + color + '" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />';
+    }
+
     function render(d) {
       document.getElementById('ts').textContent = d.timestamp;
       const badge = document.getElementById('status');
       badge.textContent = d.alerts.length ? d.status + ' (' + d.alerts.join(', ') + ')' : d.status;
       badge.className = 'badge ' + d.status;
+
       document.getElementById('cpu').textContent = d.process.cpuPercent + '%';
       document.getElementById('load').textContent = 'Load: ' + d.system.loadAvg.join(', ');
       document.getElementById('mem').textContent = d.system.memPercent + '%';
       document.getElementById('rss').textContent = 'RSS: ' + d.process.rssMb + ' MB';
       document.getElementById('lag').textContent = d.process.eventLoopP99Ms + ' ms';
       document.getElementById('uptime').textContent = 'Uptime: ' + d.process.uptimeSec + 's';
+
+      pushTick(history.cpu, d.process.cpuPercent);
+      pushTick(history.mem, d.system.memPercent);
+      pushTick(history.lag, d.process.eventLoopP99Ms);
+
+      drawSpark('spark-cpu', history.cpu, '#58a6ff', 100);
+      drawSpark('spark-mem', history.mem, '#3fb950', 100);
+      drawSpark('spark-lag', history.lag, d.process.eventLoopP99Ms > 50 ? '#f85149' : '#d2a8ff', null);
+
       const tbody = document.getElementById('probes');
       if (d.probes && d.probes.length) {
         tbody.innerHTML = d.probes.map(p =>
