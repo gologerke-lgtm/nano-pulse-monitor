@@ -1,14 +1,18 @@
-const os = require('node:os');
-const { monitorEventLoopDelay } = require('node:perf_hooks');
+const fs = require("node:fs");
+const os = require("node:os");
+const { monitorEventLoopDelay } = require("node:perf_hooks");
 
 class PulseMonitor {
   constructor(options = {}) {
     this.intervalMs = options.intervalMs || 1000;
     this.endpoints = options.endpoints || [];
+    this.diskPaths = options.diskPaths || ["/"];
+    this.pids = (options.pids || []).map(Number).filter(Boolean);
     this.thresholds = {
       cpuPercent: options.cpuThreshold || 85,
       memPercent: options.memThreshold || 90,
       lagMs: options.lagThreshold || 50,
+      diskPercent: options.diskThreshold || 90,
     };
     this.histogram = monitorEventLoopDelay({ resolution: 10 });
     this.lastCpu = process.cpuUsage();
@@ -37,6 +41,53 @@ class PulseMonitor {
     return () => this.listeners.delete(fn);
   }
 
+  #checkDisks() {
+    return this.diskPaths.map((targetPath) => {
+      try {
+        const stats = fs.statfsSync(targetPath);
+        const totalBytes = stats.blocks * stats.bsize;
+        const freeBytes = stats.bavail * stats.bsize;
+        const usedBytes = totalBytes - freeBytes;
+        const usedPercent = totalBytes > 0
+          ? Number(((usedBytes / totalBytes) * 100).toFixed(2))
+          : 0;
+        return {
+          path: targetPath,
+          ok: true,
+          usedPercent,
+          freeGb: Number((freeBytes / 1024 ** 3).toFixed(2)),
+          totalGb: Number((totalBytes / 1024 ** 3).toFixed(2)),
+        };
+      } catch (err) {
+        return {
+          path: targetPath,
+          ok: false,
+          error: err.code || "ERR_DISK",
+          usedPercent: 0,
+          freeGb: 0,
+          totalGb: 0,
+        };
+      }
+    });
+  }
+
+  #checkPids() {
+    const pageSize = 4096;
+    return this.pids.map((pid) => {
+      try {
+        process.kill(pid, 0);
+        let rssMb = null;
+        try {
+          const statm = fs.readFileSync("/proc/" + pid + "/statm", "utf8").trim().split(/\s+/);
+          rssMb = Number(((Number(statm[1]) * pageSize) / 1024 / 1024).toFixed(2));
+        } catch (_) {}
+        return { pid, alive: true, rssMb };
+      } catch (_) {
+        return { pid, alive: false, rssMb: 0 };
+      }
+    });
+  }
+
   async #probeEndpoints() {
     if (!this.endpoints.length) return [];
     return Promise.all(
@@ -55,7 +106,7 @@ class PulseMonitor {
             url,
             ok: false,
             status: 0,
-            error: err.name || 'ERR_PROBE',
+            error: err.name || "ERR_PROBE",
             latencyMs: Number((performance.now() - start).toFixed(2)),
           };
         }
@@ -77,21 +128,29 @@ class PulseMonitor {
     const totalMem = os.totalmem();
     const freeMem = os.freemem();
     const memPercent = Number((((totalMem - freeMem) / totalMem) * 100).toFixed(2));
-    const rssMb = Number((process.memoryUsage().rss / 1024 / 1024).toFixed(2));
+    const memUsage = process.memoryUsage();
+    const rssMb = Number((memUsage.rss / 1024 / 1024).toFixed(2));
+    const heapUsedMb = Number((memUsage.heapUsed / 1024 / 1024).toFixed(2));
+    const heapTotalMb = Number((memUsage.heapTotal / 1024 / 1024).toFixed(2));
 
     const p99LagMs = Number((this.histogram.percentile(99) / 1e6).toFixed(2));
     this.histogram.reset();
 
     const probes = await this.#probeEndpoints();
+    const disks = this.#checkDisks();
+    const watchedPids = this.#checkPids();
+
     const alerts = [];
-    if (cpuPercent > this.thresholds.cpuPercent) alerts.push('HIGH_CPU');
-    if (memPercent > this.thresholds.memPercent) alerts.push('HIGH_MEMORY');
-    if (p99LagMs > this.thresholds.lagMs) alerts.push('EVENT_LOOP_LAG');
-    if (probes.some((p) => !p.ok)) alerts.push('ENDPOINT_DOWN');
+    if (cpuPercent > this.thresholds.cpuPercent) alerts.push("HIGH_CPU");
+    if (memPercent > this.thresholds.memPercent) alerts.push("HIGH_MEMORY");
+    if (p99LagMs > this.thresholds.lagMs) alerts.push("EVENT_LOOP_LAG");
+    if (probes.some((p) => !p.ok)) alerts.push("ENDPOINT_DOWN");
+    if (disks.some((d) => !d.ok || d.usedPercent > this.thresholds.diskPercent)) alerts.push("HIGH_DISK");
+    if (watchedPids.some((p) => !p.alive)) alerts.push("PROCESS_DOWN");
 
     const snapshot = {
       timestamp: new Date().toISOString(),
-      status: alerts.length ? 'DEGRADED' : 'HEALTHY',
+      status: alerts.length ? "DEGRADED" : "HEALTHY",
       alerts,
       system: {
         platform: os.platform(),
@@ -104,12 +163,18 @@ class PulseMonitor {
         uptimeSec: Math.round(process.uptime()),
         cpuPercent,
         rssMb,
+        heapUsedMb,
+        heapTotalMb,
         eventLoopP99Ms: p99LagMs,
       },
+      disks,
+      watchedPids,
       probes,
     };
 
-    for (const fn of this.listeners) fn(snapshot);
+    for (const listener of this.listeners) {
+      listener(snapshot);
+    }
   }
 }
 

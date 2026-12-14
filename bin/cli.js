@@ -1,2 +1,79 @@
 #!/usr/bin/env node
-require('../src/app');
+const { parseArgs } = require('node:util');
+const { createPulseServer } = require('../src/app');
+
+const { values } = parseArgs({
+  options: {
+    port: { type: 'string', short: 'p' },
+    interval: { type: 'string', short: 'i' },
+    endpoints: { type: 'string', short: 'e' },
+    disks: { type: 'string', short: 'd' },
+    pids: { type: 'string' },
+    webhook: { type: 'string', short: 'w' },
+    json: { type: 'boolean', default: false },
+    help: { type: 'boolean', short: 'h', default: false },
+  },
+});
+
+if (values.help) {
+  console.log(`Usage: nano-pulse [options]
+
+Options:
+  -p, --port <number>       HTTP port (default: 3000 or PORT env)
+  -i, --interval <ms>       Sampling interval in ms (default: 1000)
+  -e, --endpoints <urls>    Comma-separated HTTP URLs to probe
+  -d, --disks <paths>       Comma-separated filesystem paths (default: /)
+      --pids <ids>          Comma-separated process IDs to watch
+  -w, --webhook <url>       Webhook URL for TRIGGERED/RESOLVED alerts
+      --json                Stream newline-delimited JSON snapshots
+  -h, --help                Show this help message`);
+  process.exit(0);
+}
+
+const splitCsv = (val) => (val ? val.split(',').map((s) => s.trim()).filter(Boolean) : []);
+
+const port = Number(values.port || process.env.PORT || 3000);
+const intervalMs = Number(values.interval || process.env.INTERVAL_MS || 1000);
+const endpoints = splitCsv(values.endpoints || process.env.ENDPOINTS);
+const diskPaths = splitCsv(values.disks || process.env.DISK_PATHS || '/');
+const pids = splitCsv(values.pids || process.env.WATCH_PIDS).map(Number);
+const webhookUrl = values.webhook || process.env.WEBHOOK_URL || null;
+
+const { monitor, server } = createPulseServer({
+  intervalMs,
+  endpoints,
+  diskPaths,
+  pids,
+  webhookUrl,
+  onSample: (snap) => {
+    if (values.json) {
+      console.log(JSON.stringify(snap));
+      return;
+    }
+    process.stdout.write('\x1Bc');
+    console.log(`=== NANO PULSE MONITOR [${snap.status}] | :${port} (SSE Live) ===`);
+    console.log(`Time     : ${snap.timestamp}`);
+    console.log(`CPU/Load : ${snap.process.cpuPercent}% | Load: ${snap.system.loadAvg.join(', ')}`);
+    console.log(`Memory   : ${snap.system.memPercent}% sys | ${snap.process.rssMb} MB RSS (${snap.process.heapUsedMb}/${snap.process.heapTotalMb} MB heap)`);
+    console.log(`Loop Lag : ${snap.process.eventLoopP99Ms} ms (p99)`);
+
+    if (snap.disks.length) {
+      const diskStr = snap.disks.map((d) => `${d.path} ${d.usedPercent}% (${d.freeGb}GB free)`).join(' | ');
+      console.log(`Disks    : ${diskStr}`);
+    }
+    if (snap.watchedPids.length) {
+      const pidStr = snap.watchedPids.map((p) => `PID ${p.pid}: ${p.alive ? `UP (${p.rssMb ?? '?'}MB)` : 'DOWN'}`).join(' | ');
+      console.log(`PIDs     : ${pidStr}`);
+    }
+    if (snap.probes.length) {
+      console.log('Endpoints:');
+      snap.probes.forEach((p) => console.log(`  - ${p.url} -> ${p.status} (${p.latencyMs}ms)`));
+    }
+    if (snap.alerts.length) {
+      console.log(`Alerts   : ${snap.alerts.join(', ')}`);
+    }
+  },
+});
+
+monitor.start();
+server.listen(port);

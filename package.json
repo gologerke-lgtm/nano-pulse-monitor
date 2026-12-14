@@ -1,6 +1,6 @@
 {
   "name": "nano-pulse-monitor",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Real-time zero-dependency system telemetry and HTTP endpoint monitor",
   "main": "src/app.js",
   "scripts": {
@@ -25,5 +25,8 @@
   "bugs": {
     "url": "https://github.com/gologerke-lgtm/nano-pulse-monitor/issues"
   },
-  "homepage": "https://github.com/gologerke-lgtm/nano-pulse-monitor#readme"
+  "homepage": "https://github.com/gologerke-lgtm/nano-pulse-monitor#readme",
+  "bin": {
+    "nano-pulse": "./bin/cli.js"
+  }
 }

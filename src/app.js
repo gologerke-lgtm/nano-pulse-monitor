@@ -1,19 +1,27 @@
 const http = require('node:http');
 const { PulseMonitor } = require('./monitor');
+const { AlertManager } = require('./alerts');
 const { DASHBOARD_HTML } = require('./dashboard');
 
 function createPulseServer(options = {}) {
   const monitor = new PulseMonitor(options);
+  const alertManager = new AlertManager({
+    webhookUrl: options.webhookUrl,
+    cooldownMs: options.cooldownMs,
+  });
   const sseClients = new Set();
   let latest = null;
 
-  monitor.onSample((snap) => {
-    latest = snap;
-    const payload = `data: ${JSON.stringify(snap)}\n\n`;
+  monitor.onSample(async (snap) => {
+    const alertEvents = await alertManager.evaluate(snap);
+    const enriched = { ...snap, alertEvents };
+    latest = enriched;
+
+    const payload = `data: ${JSON.stringify(enriched)}\n\n`;
     for (const res of sseClients) {
       res.write(payload);
     }
-    if (options.onSample) options.onSample(snap);
+    if (options.onSample) options.onSample(enriched);
   });
 
   const server = http.createServer((req, res) => {
@@ -50,6 +58,21 @@ function createPulseServer(options = {}) {
       return;
     }
 
+    if (req.url === '/alerts') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify(
+          {
+            active: [...alertManager.activeAlerts],
+            history: alertManager.history,
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
     res.writeHead(404, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: 'Not Found' }));
   });
@@ -61,32 +84,7 @@ function createPulseServer(options = {}) {
     return origClose(cb);
   };
 
-  return { monitor, server };
+  return { monitor, alertManager, server };
 }
 
-if (require.main === module) {
-  const port = Number(process.env.PORT || 3000);
-  const endpoints = process.env.ENDPOINTS ? process.env.ENDPOINTS.split(',') : [];
-  const { monitor, server } = createPulseServer({
-    intervalMs: 1000,
-    endpoints,
-    onSample: (snap) => {
-      process.stdout.write('\x1Bc');
-      console.log(`=== NANO PULSE MONITOR [${snap.status}] | :${port} (SSE Live) ===`);
-      console.log(`Time      : ${snap.timestamp}`);
-      console.log(`CPU Usage : ${snap.process.cpuPercent}% | Load: ${snap.system.loadAvg.join(', ')}`);
-      console.log(`Memory    : ${snap.system.memPercent}% sys | ${snap.process.rssMb} MB RSS`);
-      console.log(`Loop Lag  : ${snap.process.eventLoopP99Ms} ms (p99)`);
-      if (snap.probes.length) {
-        console.log('Endpoints :');
-        snap.probes.forEach((p) => console.log(`  - ${p.url} -> ${p.status} (${p.latencyMs}ms)`));
-      }
-      if (snap.alerts.length) console.log(`Alerts    : ${snap.alerts.join(', ')}`);
-    },
-  });
-
-  monitor.start();
-  server.listen(port);
-}
-
-module.exports = { createPulseServer, PulseMonitor };
+module.exports = { createPulseServer, PulseMonitor, AlertManager };

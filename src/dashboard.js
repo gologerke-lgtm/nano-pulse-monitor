@@ -3,7 +3,7 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>nano-pulse-monitor v1.1.0</title>
+  <title>nano-pulse-monitor v1.2.0</title>
   <style>
     :root { --bg: #0d1117; --card: #161b22; --border: #30363d; --text: #e6edf3; --muted: #8b949e; --ok: #3fb950; --warn: #f85149; --accent: #58a6ff; }
     * { box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
@@ -14,21 +14,25 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     .badge { padding: 4px 12px; border-radius: 999px; font-weight: bold; font-size: 13px; }
     .HEALTHY { background: rgba(63,185,80,0.15); color: var(--ok); border: 1px solid var(--ok); }
     .DEGRADED { background: rgba(248,81,73,0.15); color: var(--warn); border: 1px solid var(--warn); }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-bottom: 24px; }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
     .label { color: var(--muted); font-size: 12px; text-transform: uppercase; margin-bottom: 8px; display: flex; justify-content: space-between; }
     .val { font-size: 26px; font-weight: bold; }
     .sub { color: var(--muted); font-size: 12px; margin-top: 6px; }
     .spark { width: 100%; height: 42px; margin-top: 12px; display: block; overflow: visible; }
-    table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-    th, td { text-align: left; padding: 12px 16px; border-bottom: 1px solid var(--border); font-size: 14px; }
-    th { color: var(--muted); font-size: 12px; text-transform: uppercase; }
+    .bar-bg { width: 100%; height: 8px; background: #21262d; border-radius: 4px; margin-top: 14px; overflow: hidden; }
+    .bar-fill { height: 100%; background: var(--ok); transition: width 0.25s ease; }
+    table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-bottom: 20px; }
+    th, td { text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--border); font-size: 13px; }
+    th { color: var(--muted); font-size: 11px; text-transform: uppercase; }
+    .section-title { font-size: 12px; text-transform: uppercase; color: var(--muted); margin: 0 0 8px 0; }
   </style>
 </head>
 <body>
   <header>
     <div>
-      <strong style="font-size:18px;">NANO PULSE MONITOR <span style="color:var(--muted);font-size:13px;">v1.1.0</span></strong>
+      <strong style="font-size:18px;">NANO PULSE MONITOR <span style="color:var(--muted);font-size:13px;">v1.2.0</span></strong>
       <div class="sub" id="ts">Connecting to /events stream...</div>
     </div>
     <div class="meta">
@@ -36,33 +40,61 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       <span id="status" class="badge HEALTHY">INITIALIZING</span>
     </div>
   </header>
+
   <div class="grid">
     <div class="card">
-      <div class="label"><span>Process CPU</span><span id="cpu-range">60s</span></div>
+      <div class="label"><span>Process CPU</span><span>60s</span></div>
       <div class="val" id="cpu">--%</div>
       <div class="sub" id="load">Load: --</div>
       <svg id="spark-cpu" class="spark" viewBox="0 0 240 42" preserveAspectRatio="none"></svg>
     </div>
     <div class="card">
-      <div class="label"><span>System Memory</span><span id="mem-range">60s</span></div>
+      <div class="label"><span>System Memory</span><span>60s</span></div>
       <div class="val" id="mem">--%</div>
-      <div class="sub" id="rss">RSS: -- MB</div>
+      <div class="sub" id="rss">RSS: -- MB | Heap: --</div>
       <svg id="spark-mem" class="spark" viewBox="0 0 240 42" preserveAspectRatio="none"></svg>
     </div>
     <div class="card">
-      <div class="label"><span>Event Loop p99</span><span id="lag-range">60s</span></div>
+      <div class="label"><span>Event Loop p99</span><span>60s</span></div>
       <div class="val" id="lag">-- ms</div>
       <div class="sub" id="uptime">Uptime: --s</div>
       <svg id="spark-lag" class="spark" viewBox="0 0 240 42" preserveAspectRatio="none"></svg>
     </div>
+    <div class="card">
+      <div class="label"><span>Primary Disk</span><span id="disk-path">/</span></div>
+      <div class="val" id="disk">--%</div>
+      <div class="sub" id="disk-free">Free: -- GB</div>
+      <div class="bar-bg"><div id="disk-bar" class="bar-fill" style="width:0%"></div></div>
+    </div>
   </div>
+
+  <div class="two-col">
+    <div>
+      <h3 class="section-title">Watched Processes (PIDs)</h3>
+      <table>
+        <thead><tr><th>PID</th><th>State</th><th>RSS Memory</th></tr></thead>
+        <tbody id="pids"><tr><td colspan="3" style="color:var(--muted)">No PIDs watched (--pids)</td></tr></tbody>
+      </table>
+    </div>
+    <div>
+      <h3 class="section-title">Recent Alert Transitions</h3>
+      <table>
+        <thead><tr><th>Event</th><th>Alert</th><th>Time</th></tr></thead>
+        <tbody id="alert-log"><tr><td colspan="3" style="color:var(--muted)">No alert transitions yet</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <h3 class="section-title">HTTP Endpoint Probes</h3>
   <table>
     <thead><tr><th>Endpoint</th><th>Status</th><th>Latency</th></tr></thead>
-    <tbody id="probes"><tr><td colspan="3" style="color:var(--muted)">No active probes</td></tr></tbody>
+    <tbody id="probes"><tr><td colspan="3" style="color:var(--muted)">No endpoints configured (--endpoints)</td></tr></tbody>
   </table>
+
   <script>
     const MAX_TICKS = 60;
     const history = { cpu: [], mem: [], lag: [] };
+    const alertEvents = [];
 
     function pushTick(arr, val) {
       arr.push(Number(val) || 0);
@@ -94,6 +126,15 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
         '<polyline points="' + pts.join(' ') + '" fill="none" stroke="' + color + '" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />';
     }
 
+    function renderAlertLog() {
+      const logBody = document.getElementById('alert-log');
+      if (!alertEvents.length) return;
+      logBody.innerHTML = alertEvents.slice(0, 8).map(ev =>
+        '<tr><td style="color:' + (ev.type === 'RESOLVED' ? 'var(--ok)' : 'var(--warn)') + '">' + ev.type + '</td>' +
+        '<td>' + ev.alert + '</td><td style="color:var(--muted)">' + ev.timestamp.slice(11, 19) + 'Z</td></tr>'
+      ).join('');
+    }
+
     function render(d) {
       document.getElementById('ts').textContent = d.timestamp;
       const badge = document.getElementById('status');
@@ -103,9 +144,31 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       document.getElementById('cpu').textContent = d.process.cpuPercent + '%';
       document.getElementById('load').textContent = 'Load: ' + d.system.loadAvg.join(', ');
       document.getElementById('mem').textContent = d.system.memPercent + '%';
-      document.getElementById('rss').textContent = 'RSS: ' + d.process.rssMb + ' MB';
+      document.getElementById('rss').textContent = 'RSS: ' + d.process.rssMb + ' MB | Heap: ' + d.process.heapUsedMb + '/' + d.process.heapTotalMb + ' MB';
       document.getElementById('lag').textContent = d.process.eventLoopP99Ms + ' ms';
       document.getElementById('uptime').textContent = 'Uptime: ' + d.process.uptimeSec + 's';
+
+      if (d.disks && d.disks.length) {
+        const primary = d.disks[0];
+        document.getElementById('disk-path').textContent = primary.path;
+        document.getElementById('disk').textContent = primary.usedPercent + '%';
+        document.getElementById('disk-free').textContent = 'Free: ' + primary.freeGb + ' / ' + primary.totalGb + ' GB';
+        const bar = document.getElementById('disk-bar');
+        bar.style.width = Math.min(primary.usedPercent, 100) + '%';
+        bar.style.background = primary.usedPercent > 90 ? 'var(--warn)' : 'var(--ok)';
+      }
+
+      if (d.watchedPids && d.watchedPids.length) {
+        document.getElementById('pids').innerHTML = d.watchedPids.map(p =>
+          '<tr><td>' + p.pid + '</td><td style="color:' + (p.alive ? 'var(--ok)' : 'var(--warn)') + '">' + (p.alive ? 'UP' : 'DOWN') + '</td>' +
+          '<td>' + (p.rssMb !== null ? p.rssMb + ' MB' : 'n/a') + '</td></tr>'
+        ).join('');
+      }
+
+      if (d.alertEvents && d.alertEvents.length) {
+        alertEvents.unshift(...d.alertEvents);
+        renderAlertLog();
+      }
 
       pushTick(history.cpu, d.process.cpuPercent);
       pushTick(history.mem, d.system.memPercent);
@@ -122,6 +185,13 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
         ).join('');
       }
     }
+
+    fetch('/alerts').then(r => r.json()).then(data => {
+      if (data.history && data.history.length) {
+        alertEvents.push(...data.history);
+        renderAlertLog();
+      }
+    }).catch(() => {});
 
     const streamEl = document.getElementById('stream');
     const es = new EventSource('/events');

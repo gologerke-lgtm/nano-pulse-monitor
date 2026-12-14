@@ -1,67 +1,39 @@
-# nano-pulse-monitor
+# nano-pulse-monitor v1.2.0
 
-Ultra-lightweight, real-time system telemetry, event-loop health, and HTTP endpoint monitoring agent for Node.js. Built with native Node.js APIs (`node:os`, `node:perf_hooks`, `node:http`) for minimal overhead and instant health checks.
+Real-time, low-overhead system, process, disk, and HTTP endpoint telemetry monitor with Server-Sent Events (SSE), cooldown-deduplicated webhook alerting, and a live SVG sparkline dashboard.
 
 ## Features
-
-- **System & Process Telemetry**: Tracks CPU utilization, OS load averages, system memory pressure, and process RSS memory.
-- **Event-Loop Health**: Measures `p99` event-loop delay using high-resolution histograms (`monitorEventLoopDelay`).
-- **Active Endpoint Probing**: Concurrently checks upstream HTTP/HTTPS endpoints with built-in timeouts and latency tracking.
-- **Live CLI Dashboard & `/health` JSON API**: Renders a live terminal status view while exposing a standard HTTP `200`/`503` health check endpoint.
-- **Automated Threshold Alerts**: Flags `HIGH_CPU`, `HIGH_MEMORY`, `EVENT_LOOP_LAG`, and `ENDPOINT_DOWN` states automatically.
+- **System & Process Telemetry**: CPU %, load average, system memory, RSS, V8 heap usage, and event-loop p99 lag (`perf_hooks`).
+- **Filesystem Disk Monitoring**: Native `fs.statfsSync` usage and free space checks across configurable mount paths (`HIGH_DISK` alert).
+- **External PID Tracking**: Live process liveness and `/proc/[pid]/statm` RSS memory tracking (`PROCESS_DOWN` alert).
+- **HTTP Endpoint Probes**: Concurrent latency and status checks with `AbortSignal.timeout` (`ENDPOINT_DOWN` alert).
+- **Cooldown & Recovery Alerting**: Deduplicated `TRIGGERED` and `RESOLVED` webhook notifications + `/alerts` history endpoint.
+- **Live SVG Dashboard**: Real-time 60-sample sparklines, disk progress bar, watched PIDs table, and alert transition log at `/`.
 
 ## Quick Start
 
-### Run as a Standalone CLI & Health Server
-
 ```bash
-PORT=3000 ENDPOINTS="https://example.com,https://httpbin.org" npm start
+node bin/cli.js --port 3000 --disks / --pids $$ --endpoints https://example.com
 ```
 
-Query the live JSON telemetry endpoint:
+### CLI Options
+| Flag | Env Var | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `-p, --port` | `PORT` | `3000` | HTTP server port |
+| `-i, --interval` | `INTERVAL_MS` | `1000` | Sampling interval in milliseconds |
+| `-e, --endpoints` | `ENDPOINTS` | `""` | Comma-separated HTTP URLs to probe |
+| `-d, --disks` | `DISK_PATHS` | `"/"` | Comma-separated mount paths to monitor |
+| `--pids` | `WATCH_PIDS` | `""` | Comma-separated process IDs to watch |
+| `-w, --webhook` | `WEBHOOK_URL` | `""` | Webhook URL for alert transitions |
+| `--json` | — | `false` | Stream newline-delimited JSON to stdout |
 
-```bash
-curl -s http://localhost:3000/health
-```
+## HTTP Endpoints
+- `GET /` — Live HTML + SVG sparkline dashboard
+- `GET /events` — Server-Sent Events (`text/event-stream`) live telemetry stream
+- `GET /health` — Latest JSON snapshot (`200` when `HEALTHY`, `503` when `DEGRADED`)
+- `GET /alerts` — Active alerts and recent `TRIGGERED`/`RESOLVED` event history
 
-### Embed Programmatically
-
-```javascript
-const { createPulseServer } = require("./src/app");
-
-const { monitor, server } = createPulseServer({
-  intervalMs: 2000,
-  cpuThreshold: 80,
-  memThreshold: 85,
-  lagThreshold: 40,
-  endpoints: ["https://example.com"],
-  onSample: (snapshot) => {
-    if (snapshot.status !== "HEALTHY") {
-      console.warn("Alert triggered:", snapshot.alerts);
-    }
-  },
-});
-
-monitor.start();
-server.listen(3000);
-```
-
-## Testing & Benchmarks
-
+## Testing
 ```bash
 npm test
-node benchmarks/bench.js
 ```
-
-## License
-
-ISC
-
-## Benchmark Results (WSL Ubuntu, Node v26.13.1)
-
-| Metric | Result |
-| :--- | :--- |
-| **Telemetry Sampling** | 100 ticks in 1,808.58 ms (18.09 ms/tick) |
-| **HTTP Throughput** | 57 req/sec (1,000 sequential `fetch` requests) |
-| **Latency (p50 / avg / p99)** | 9.57 ms / 17.46 ms / 127.59 ms |
-| **Memory Footprint** | 130.17 MB RSS |
