@@ -61,3 +61,24 @@ test('Fires threshold alerts with cooldown deduplication', async () => {
     server.close();
   }
 });
+
+test('Enforces nano-shield security headers and per-IP rate limiting', async () => {
+  const server = createApp({ rateLimitMax: 2, rateLimitWindowMs: 10_000 });
+  await new Promise((r) => server.listen(0, r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const r1 = await fetch(`${base}/health`);
+    assert.equal(r1.status, 200);
+    assert.equal(r1.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(r1.headers.get('x-frame-options'), 'DENY');
+    assert.equal(r1.headers.get('x-ratelimit-remaining'), '1');
+
+    const r2 = await fetch(`${base}/health`);
+    assert.equal(r2.status, 200);
+
+    const r3 = await fetch(`${base}/health`);
+    assert.equal(r3.status, 429);
+  } finally {
+    server.close();
+  }
+});
