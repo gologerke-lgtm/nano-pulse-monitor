@@ -15,8 +15,8 @@ function createApp(options = {}) {
   const history = new TelemetryRingBuffer(options.historyCapacity || 60);
   const evaluator = new AlertEvaluator(options.alerts);
   const shield = createShield({
-    rateLimitMax: options.rateLimitMax ?? 120,
-    rateLimitWindowMs: options.rateLimitWindowMs ?? 60_000,
+    rateLimitMax: options.rateLimitMax ?? (Number(process.env.PULSE_RATE_LIMIT_MAX) || 120),
+    rateLimitWindowMs: options.rateLimitWindowMs ?? (Number(process.env.PULSE_RATE_LIMIT_WINDOW_MS) || 60_000),
     customHeaders: {
       'Content-Security-Policy':
         "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
