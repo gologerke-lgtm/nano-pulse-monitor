@@ -1,93 +1,57 @@
 const http = require('node:http');
-const fs = require('node:fs');
-const path = require('node:path');
-const { createShield } = require('nano-shield');
-const {
-  snapshot,
-  TelemetryRingBuffer,
-  AlertEvaluator,
-  toPrometheus
-} = require('./metrics');
+const { PulseMonitor } = require('./monitor');
 
-const INDEX_HTML = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+function createPulseServer(options = {}) {
+  const monitor = new PulseMonitor(options);
+  let latest = null;
 
-function createApp(options = {}) {
-  const history = new TelemetryRingBuffer(options.historyCapacity || 60);
-  const evaluator = new AlertEvaluator(options.alerts);
-  const shield = createShield({
-    rateLimitMax: options.rateLimitMax ?? (Number(process.env.PULSE_RATE_LIMIT_MAX) || 120),
-    rateLimitWindowMs: options.rateLimitWindowMs ?? (Number(process.env.PULSE_RATE_LIMIT_WINDOW_MS) || 60_000),
-    customHeaders: {
-      'Content-Security-Policy':
-        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
-      ...(options.customHeaders || {})
-    }
+  monitor.onSample((snap) => {
+    latest = snap;
+    if (options.onSample) options.onSample(snap);
   });
 
-  function collect() {
-    const snap = snapshot();
-    history.push(snap);
-    const newAlerts = evaluator.evaluate(snap);
-    if (typeof options.onAlert === 'function') {
-      for (const alert of newAlerts) options.onAlert(alert);
-    }
-    return snap;
-  }
-
-  return http.createServer((req, res) => {
-    shield(req, res, () => {
-      if (req.url === '/' || req.url === '/index.html') {
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        return res.end(INDEX_HTML);
-      }
-
-      if (req.url === '/health') {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        return res.end(JSON.stringify({ status: 'ok', uptimeSec: Math.floor(process.uptime()) }));
-      }
-
-      if (req.url === '/api/snapshot') {
-        const snap = collect();
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        return res.end(JSON.stringify(snap));
-      }
-
-      if (req.url === '/api/history') {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        return res.end(JSON.stringify({ count: history.all().length, samples: history.all() }));
-      }
-
-      if (req.url === '/api/alerts') {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        return res.end(JSON.stringify({ thresholds: evaluator.thresholds, alerts: evaluator.getAlerts() }));
-      }
-
-      if (req.url === '/metrics') {
-        const snap = collect();
-        res.writeHead(200, { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8' });
-        return res.end(toPrometheus(snap));
-      }
-
-      if (req.url === '/events') {
-        res.writeHead(200, {
-          'Content-Type': 'text/event-stream',
-          'Cache-Control': 'no-cache',
-          'Connection': 'keep-alive'
-        });
-        const send = () => res.write(`data: ${JSON.stringify(collect())}\n\n`);
-        send();
-        const timer = setInterval(send, 1000);
-        req.on('close', () => clearInterval(timer));
+  const server = http.createServer((req, res) => {
+    if (req.url === '/health') {
+      if (!latest) {
+        res.writeHead(503, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ status: 'INITIALIZING' }));
         return;
       }
-
-      res.writeHead(404).end();
-    });
+      const code = latest.status === 'HEALTHY' ? 200 : 503;
+      res.writeHead(code, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(latest, null, 2));
+      return;
+    }
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Not Found' }));
   });
+
+  return { monitor, server };
 }
 
 if (require.main === module) {
-  createApp().listen(4100, () => console.log('Nano Pulse (Shielded) running on http://localhost:4100'));
+  const port = Number(process.env.PORT || 3000);
+  const endpoints = process.env.ENDPOINTS ? process.env.ENDPOINTS.split(',') : [];
+  const { monitor, server } = createPulseServer({
+    intervalMs: 1000,
+    endpoints,
+    onSample: (snap) => {
+      process.stdout.write('\x1Bc');
+      console.log(`=== NANO PULSE MONITOR [${snap.status}] | :${port}/health ===`);
+      console.log(`Time      : ${snap.timestamp}`);
+      console.log(`CPU Usage : ${snap.process.cpuPercent}% | Load: ${snap.system.loadAvg.join(', ')}`);
+      console.log(`Memory    : ${snap.system.memPercent}% sys | ${snap.process.rssMb} MB RSS`);
+      console.log(`Loop Lag  : ${snap.process.eventLoopP99Ms} ms (p99)`);
+      if (snap.probes.length) {
+        console.log('Endpoints :');
+        snap.probes.forEach((p) => console.log(`  - ${p.url} -> ${p.status} (${p.latencyMs}ms)`));
+      }
+      if (snap.alerts.length) console.log(`Alerts    : ${snap.alerts.join(', ')}`);
+    },
+  });
+
+  monitor.start();
+  server.listen(port);
 }
 
-module.exports = { createApp };
+module.exports = { createPulseServer, PulseMonitor };
