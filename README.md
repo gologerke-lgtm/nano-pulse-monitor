@@ -1,23 +1,38 @@
 # nano-pulse-monitor
 
-Zero-dependency real-time Node.js system telemetry, event-loop lag monitor, Prometheus metrics exporter, and live SSE dashboard.
+[![CI](https://github.com/gologerke-lgtm/nano-pulse-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/gologerke-lgtm/nano-pulse-monitor/actions/workflows/ci.yml)
 
-## Features
+**Zero-dependency real-time system telemetry server and shielded HTTP endpoint monitor.**
 
-- **Live Telemetry & Event-Loop Lag**: Streams CPU utilization, system RAM, Node.js process RSS, load averages, and `perf_hooks` event-loop delay percentiles (`p50`, `p95`, `p99`, `max`) over Server-Sent Events (`/events`).
-- **Bounded Ring-Buffer History (`GET /api/history`)**: Stores recent telemetry snapshots in fixed O(1) memory and pre-populates the live canvas chart on load.
-- **Threshold Alerting with Cooldown (`GET /api/alerts`)**: Evaluates CPU, memory, and event-loop lag thresholds with per-metric cooldown deduplication.
-- **Prometheus & Health Endpoints (`GET /metrics`, `GET /health`)**: Exposes OpenMetrics/Prometheus text gauges and JSON health probes with zero external dependencies.
+Part of the zero-dependency **[nano-ops-cli](https://github.com/gologerke-lgtm/nano-ops-cli)** DevSecOps ecosystem.
 
-## Quick Start
+## Installation
 
 ~~~bash
-npm start
-# Open http://localhost:4100
+git clone https://github.com/gologerke-lgtm/nano-pulse-monitor.git
+cd nano-pulse-monitor
+npm link
 ~~~
 
-## Test
+## Usage
+
+~~~js
+const { createApp } = require("nano-pulse-monitor");
+
+const app = createApp({ historyCapacity: 120 });
+app.listen(4100, () => console.log("Nano Pulse Monitor listening on :4100"));
+~~~
+
+## Key Exports
+
+* `createApp`
+
+## Testing
 
 ~~~bash
 npm test
 ~~~
+
+## License
+
+MIT
