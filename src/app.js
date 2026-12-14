@@ -1,5 +1,6 @@
 const http = require('node:http');
 const { PulseMonitor } = require('./monitor');
+const { DASHBOARD_HTML } = require('./dashboard');
 
 function createPulseServer(options = {}) {
   const monitor = new PulseMonitor(options);
@@ -11,6 +12,11 @@ function createPulseServer(options = {}) {
   });
 
   const server = http.createServer((req, res) => {
+    if (req.url === '/') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(DASHBOARD_HTML);
+      return;
+    }
     if (req.url === '/health') {
       if (!latest) {
         res.writeHead(503, { 'Content-Type': 'application/json' });
@@ -37,7 +43,7 @@ if (require.main === module) {
     endpoints,
     onSample: (snap) => {
       process.stdout.write('\x1Bc');
-      console.log(`=== NANO PULSE MONITOR [${snap.status}] | :${port}/health ===`);
+      console.log(`=== NANO PULSE MONITOR [${snap.status}] | :${port} ===`);
       console.log(`Time      : ${snap.timestamp}`);
       console.log(`CPU Usage : ${snap.process.cpuPercent}% | Load: ${snap.system.loadAvg.join(', ')}`);
       console.log(`Memory    : ${snap.system.memPercent}% sys | ${snap.process.rssMb} MB RSS`);
