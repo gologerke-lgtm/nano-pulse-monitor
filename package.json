@@ -5,7 +5,8 @@
   "main": "src/app.js",
   "scripts": {
     "start": "node src/app.js",
-    "test": "node --test tests/app.test.js"
+    "test": "node --test tests/app.test.js",
+    "stress": "node scripts/stress-test.js --spike"
   },
   "directories": {
     "test": "tests"
