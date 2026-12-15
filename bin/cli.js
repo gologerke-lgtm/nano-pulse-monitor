@@ -2,9 +2,11 @@
 const { parseArgs } = require('node:util');
 const { createPulseServer } = require('../src/app');
 const { NdjsonLogger, replayNdjson, formatReplayTable } = require('../src/ndjson-logger');
+const { loadConfigFile } = require('../src/config-loader');
 
 const { values } = parseArgs({
   options: {
+    config: { type: 'string', short: 'c' },
     port: { type: 'string', short: 'p' },
     interval: { type: 'string', short: 'i' },
     endpoints: { type: 'string', short: 'e' },
@@ -26,6 +28,7 @@ if (values.help) {
   console.log(`Usage: nano-pulse [options]
 
 Options:
+  -c, --config <path>       Load options from a .json or key=value config file
   -p, --port <number>       HTTP port (default: 3000 or PORT env)
   -i, --interval <ms>       Sampling interval in ms (default: 1000)
   -e, --endpoints <urls>    Comma-separated HTTP URLs to probe
@@ -59,16 +62,18 @@ async function main() {
   }
 
   const splitCsv = (val) => (val ? val.split(',').map((s) => s.trim()).filter(Boolean) : []);
+  const cfgPath = values.config || process.env.PULSE_CONFIG;
+  const cfg = cfgPath ? loadConfigFile(cfgPath) : {};
 
-  const port = Number(values.port || process.env.PORT || 3000);
-  const intervalMs = Number(values.interval || process.env.INTERVAL_MS || 1000);
-  const endpoints = splitCsv(values.endpoints || process.env.ENDPOINTS);
-  const ports = splitCsv(values.ports || process.env.WATCH_PORTS);
-  const interfaces = splitCsv(values.ifaces || process.env.NET_IFACES);
-  const diskPaths = splitCsv(values.disks || process.env.DISK_PATHS || '/');
-  const pids = splitCsv(values.pids || process.env.WATCH_PIDS).map(Number);
-  const webhookUrl = values.webhook || process.env.WEBHOOK_URL || null;
-  const logFile = values['log-file'] || process.env.LOG_FILE || null;
+  const port = Number(values.port || process.env.PORT || cfg.port || 3000);
+  const intervalMs = Number(values.interval || process.env.INTERVAL_MS || cfg.intervalMs || 1000);
+  const endpoints = values.endpoints || process.env.ENDPOINTS ? splitCsv(values.endpoints || process.env.ENDPOINTS) : (cfg.endpoints || []);
+  const ports = values.ports || process.env.WATCH_PORTS ? splitCsv(values.ports || process.env.WATCH_PORTS) : (cfg.ports || []);
+  const interfaces = values.ifaces || process.env.NET_IFACES ? splitCsv(values.ifaces || process.env.NET_IFACES) : (cfg.interfaces || []);
+  const diskPaths = values.disks || process.env.DISK_PATHS ? splitCsv(values.disks || process.env.DISK_PATHS) : (cfg.diskPaths || ['/']);
+  const pids = values.pids || process.env.WATCH_PIDS ? splitCsv(values.pids || process.env.WATCH_PIDS).map(Number) : (cfg.pids || []);
+  const webhookUrl = values.webhook || process.env.WEBHOOK_URL || cfg.webhookUrl || null;
+  const logFile = values['log-file'] || process.env.LOG_FILE || cfg.logFile || null;
   const logger = logFile ? new NdjsonLogger(logFile) : null;
 
   const { monitor, server } = createPulseServer({

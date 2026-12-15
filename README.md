@@ -1,4 +1,4 @@
-# nano-pulse-monitor v1.4.0
+# nano-pulse-monitor v1.5.0
 
 Real-time, low-overhead system, process, disk, and HTTP endpoint telemetry monitor with Server-Sent Events (SSE), bounded time-series history, cooldown-deduplicated webhook alerting, rotating NDJSON logging, and a live SVG sparkline dashboard.
 
