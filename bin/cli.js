@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 const { parseArgs } = require('node:util');
 const { createPulseServer } = require('../src/app');
+const { NdjsonLogger, replayNdjson, formatReplayTable } = require('../src/ndjson-logger');
 
 const { values } = parseArgs({
   options: {
@@ -10,6 +11,10 @@ const { values } = parseArgs({
     disks: { type: 'string', short: 'd' },
     pids: { type: 'string' },
     webhook: { type: 'string', short: 'w' },
+    'log-file': { type: 'string', short: 'l' },
+    replay: { type: 'string', short: 'r' },
+    'alerts-only': { type: 'boolean', default: false },
+    limit: { type: 'string' },
     json: { type: 'boolean', default: false },
     help: { type: 'boolean', short: 'h', default: false },
   },
@@ -25,55 +30,93 @@ Options:
   -d, --disks <paths>       Comma-separated filesystem paths (default: /)
       --pids <ids>          Comma-separated process IDs to watch
   -w, --webhook <url>       Webhook URL for TRIGGERED/RESOLVED alerts
-      --json                Stream newline-delimited JSON snapshots
+  -l, --log-file <path>     Append rotating NDJSON telemetry snapshots to file
+  -r, --replay <path>       Replay and summarize an NDJSON telemetry log file
+      --alerts-only         Filter --replay output to snapshots with alerts
+      --limit <n>           Show only the last N records during --replay
+      --json                Stream newline-delimited JSON snapshots (or JSON replay)
   -h, --help                Show this help message`);
   process.exit(0);
 }
 
-const splitCsv = (val) => (val ? val.split(',').map((s) => s.trim()).filter(Boolean) : []);
-
-const port = Number(values.port || process.env.PORT || 3000);
-const intervalMs = Number(values.interval || process.env.INTERVAL_MS || 1000);
-const endpoints = splitCsv(values.endpoints || process.env.ENDPOINTS);
-const diskPaths = splitCsv(values.disks || process.env.DISK_PATHS || '/');
-const pids = splitCsv(values.pids || process.env.WATCH_PIDS).map(Number);
-const webhookUrl = values.webhook || process.env.WEBHOOK_URL || null;
-
-const { monitor, server } = createPulseServer({
-  intervalMs,
-  endpoints,
-  diskPaths,
-  pids,
-  webhookUrl,
-  onSample: (snap) => {
+async function main() {
+  if (values.replay) {
+    const limit = values.limit ? Number(values.limit) : undefined;
+    const report = await replayNdjson(values.replay, {
+      alertsOnly: values['alerts-only'],
+      limit,
+    });
     if (values.json) {
-      console.log(JSON.stringify(snap));
-      return;
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      console.log(formatReplayTable(report));
     }
-    process.stdout.write('\x1Bc');
-    console.log(`=== NANO PULSE MONITOR [${snap.status}] | :${port} (SSE Live) ===`);
-    console.log(`Time     : ${snap.timestamp}`);
-    console.log(`CPU/Load : ${snap.process.cpuPercent}% | Load: ${snap.system.loadAvg.join(', ')}`);
-    console.log(`Memory   : ${snap.system.memPercent}% sys | ${snap.process.rssMb} MB RSS (${snap.process.heapUsedMb}/${snap.process.heapTotalMb} MB heap)`);
-    console.log(`Loop Lag : ${snap.process.eventLoopP99Ms} ms (p99)`);
+    return;
+  }
 
-    if (snap.disks.length) {
-      const diskStr = snap.disks.map((d) => `${d.path} ${d.usedPercent}% (${d.freeGb}GB free)`).join(' | ');
-      console.log(`Disks    : ${diskStr}`);
-    }
-    if (snap.watchedPids.length) {
-      const pidStr = snap.watchedPids.map((p) => `PID ${p.pid}: ${p.alive ? `UP (${p.rssMb ?? '?'}MB)` : 'DOWN'}`).join(' | ');
-      console.log(`PIDs     : ${pidStr}`);
-    }
-    if (snap.probes.length) {
-      console.log('Endpoints:');
-      snap.probes.forEach((p) => console.log(`  - ${p.url} -> ${p.status} (${p.latencyMs}ms)`));
-    }
-    if (snap.alerts.length) {
-      console.log(`Alerts   : ${snap.alerts.join(', ')}`);
-    }
-  },
+  const splitCsv = (val) => (val ? val.split(',').map((s) => s.trim()).filter(Boolean) : []);
+
+  const port = Number(values.port || process.env.PORT || 3000);
+  const intervalMs = Number(values.interval || process.env.INTERVAL_MS || 1000);
+  const endpoints = splitCsv(values.endpoints || process.env.ENDPOINTS);
+  const diskPaths = splitCsv(values.disks || process.env.DISK_PATHS || '/');
+  const pids = splitCsv(values.pids || process.env.WATCH_PIDS).map(Number);
+  const webhookUrl = values.webhook || process.env.WEBHOOK_URL || null;
+  const logFile = values['log-file'] || process.env.LOG_FILE || null;
+  const logger = logFile ? new NdjsonLogger(logFile) : null;
+
+  const { monitor, server } = createPulseServer({
+    intervalMs,
+    endpoints,
+    diskPaths,
+    pids,
+    webhookUrl,
+    onSample: (snap) => {
+      if (logger) {
+        logger.write(snap);
+      }
+      if (values.json) {
+        console.log(JSON.stringify(snap));
+        return;
+      }
+      process.stdout.write('\x1Bc');
+      console.log(`=== NANO PULSE MONITOR [${snap.status}] | :${port} (SSE Live) ===`);
+      console.log(`Time    : ${snap.timestamp}`);
+      console.log(`CPU/Load: ${snap.process.cpuPercent}% | Load: ${snap.system.loadAvg.join(', ')}`);
+      console.log(`Memory  : ${snap.system.memPercent}% sys | ${snap.process.rssMb} MB RSS (${snap.process.heapUsedMb}/${snap.process.heapTotalMb} MB heap)`);
+      console.log(`Loop Lag: ${snap.process.eventLoopP99Ms} ms (p99)`);
+
+      if (snap.disks.length) {
+        const diskStr = snap.disks.map((d) => `${d.path} ${d.usedPercent}% (${d.freeGb}GB free)`).join(' | ');
+        console.log(`Disks   : ${diskStr}`);
+      }
+      if (snap.watchedPids.length) {
+        const pidStr = snap.watchedPids.map((p) => `PID ${p.pid}: ${p.alive ? `UP (${p.rssMb ?? '?'}MB)` : 'DOWN'}`).join(' | ');
+        console.log(`PIDs    : ${pidStr}`);
+      }
+      if (snap.probes.length) {
+        console.log('Endpoints:');
+        snap.probes.forEach((p) => console.log(`  - ${p.url} -> ${p.status} (${p.latencyMs}ms)`));
+      }
+      if (snap.alerts.length) {
+        console.log(`Alerts  : ${snap.alerts.join(', ')}`);
+      }
+    },
+  });
+
+  const shutdown = async () => {
+    monitor.stop();
+    if (logger) await logger.close();
+    server.close(() => process.exit(0));
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+
+  monitor.start();
+  server.listen(port);
+}
+
+main().catch((err) => {
+  console.error(err.message);
+  process.exit(1);
 });
-
-monitor.start();
-server.listen(port);
