@@ -186,7 +186,18 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       }
     }
 
-    fetch('/alerts').then(r => r.json()).then(data => {
+    fetch('/api/history?limit=' + MAX_TICKS).then(r => r.json()).then(res => {
+        if (res.points && res.points.length) {
+          for (const pt of res.points) {
+            pushTick(history.cpu, pt.process && pt.process.cpuPercent);
+            pushTick(history.mem, pt.system && pt.system.memPercent);
+            pushTick(history.lag, pt.process && pt.process.eventLoopP99Ms);
+          }
+          render(res.points[res.points.length - 1]);
+        }
+      }).catch(() => {});
+
+      fetch('/alerts').then(r => r.json()).then(data => {
       if (data.history && data.history.length) {
         alertEvents.push(...data.history);
         renderAlertLog();

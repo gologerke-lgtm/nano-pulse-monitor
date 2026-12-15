@@ -3,6 +3,7 @@ const { PulseMonitor } = require("./monitor");
 const { AlertManager } = require("./alerts");
 const { DASHBOARD_HTML } = require("./dashboard");
 const { formatPrometheus } = require("./metrics");
+const { RingBuffer } = require("./ring-buffer");
 
 function createPulseServer(options = {}) {
   const monitor = new PulseMonitor(options);
@@ -11,12 +12,14 @@ function createPulseServer(options = {}) {
     cooldownMs: options.cooldownMs,
   });
   const sseClients = new Set();
+  const history = new RingBuffer(options.historySize || 300);
   let latest = null;
 
   monitor.onSample(async (snap) => {
     const alertEvents = await alertManager.evaluate(snap);
     const enriched = { ...snap, alertEvents };
     latest = enriched;
+    history.push(enriched);
 
     const payload = "data: " + JSON.stringify(enriched) + "\n\n";
     for (const res of sseClients) {
@@ -44,6 +47,27 @@ function createPulseServer(options = {}) {
       }
       sseClients.add(res);
       req.on("close", () => sseClients.delete(res));
+      return;
+    }
+
+    const parsedUrl = new URL(req.url, "http://localhost");
+    if (parsedUrl.pathname === "/api/history") {
+      const limitParam = Number(parsedUrl.searchParams.get("limit"));
+      const points = Number.isInteger(limitParam) && limitParam > 0
+        ? history.last(limitParam)
+        : history.toArray();
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({
+        capacity: history.capacity,
+        count: points.length,
+        totalStored: history.size,
+        summary: {
+          cpuPercent: history.stats((p) => p.process?.cpuPercent),
+          rssMb: history.stats((p) => p.process?.rssMb),
+          eventLoopP99Ms: history.stats((p) => p.process?.eventLoopP99Ms),
+        },
+        points,
+      }, null, 2));
       return;
     }
 
@@ -96,7 +120,7 @@ function createPulseServer(options = {}) {
     return origClose(cb);
   };
 
-  return { monitor, alertManager, server };
+  return { monitor, alertManager, history, server };
 }
 
-module.exports = { createPulseServer, PulseMonitor, AlertManager };
+module.exports = { createPulseServer, PulseMonitor, AlertManager, RingBuffer };
