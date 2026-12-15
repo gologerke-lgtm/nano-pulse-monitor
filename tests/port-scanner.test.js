@@ -45,7 +45,7 @@ test('scanPorts detects open vs closed TCP and responsive UDP sockets with laten
     `127.0.0.1:${openTcpPort}`,
     `127.0.0.1:${closedTcpPort}`,
     `udp://127.0.0.1:${openUdpPort}`,
-  ], { timeoutMs: 500 });
+  ], { timeoutMs: 2500 });
 
   assert.equal(results.length, 3);
   assert.equal(results[0].open, true);

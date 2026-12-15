@@ -85,6 +85,12 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     </div>
   </div>
 
+  <h3 class="section-title">TCP/UDP Port Scanner</h3>
+  <table>
+    <thead><tr><th>Target</th><th>Status</th><th>Latency</th></tr></thead>
+    <tbody id="ports"><tr><td colspan="3" style="color:var(--muted)">No ports configured (--ports)</td></tr></tbody>
+  </table>
+
   <h3 class="section-title">HTTP Endpoint Probes</h3>
   <table>
     <thead><tr><th>Endpoint</th><th>Status</th><th>Latency</th></tr></thead>
@@ -156,6 +162,12 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
         const bar = document.getElementById('disk-bar');
         bar.style.width = Math.min(primary.usedPercent, 100) + '%';
         bar.style.background = primary.usedPercent > 90 ? 'var(--warn)' : 'var(--ok)';
+      }
+
+      if (d.ports && d.ports.length) {
+        document.getElementById('ports').innerHTML = d.ports.map(pt =>
+          '<tr><td>' + pt.target + '</td><td style="color:' + (pt.open ? 'var(--ok)' : 'var(--warn)') + '">' + pt.status + '</td><td>' + pt.latencyMs + ' ms</td></tr>'
+        ).join('');
       }
 
       if (d.watchedPids && d.watchedPids.length) {
