@@ -1,3 +1,4 @@
+const { scanPorts } = require("./port-scanner");
 const fs = require("node:fs");
 const os = require("node:os");
 const { monitorEventLoopDelay } = require("node:perf_hooks");
@@ -6,6 +7,8 @@ class PulseMonitor {
   constructor(options = {}) {
     this.intervalMs = options.intervalMs || 1000;
     this.endpoints = options.endpoints || [];
+    this.ports = options.ports || [];
+    this.portTimeoutMs = options.portTimeoutMs || 800;
     this.diskPaths = options.diskPaths || ["/"];
     this.pids = (options.pids || []).map(Number).filter(Boolean);
     this.thresholds = {
@@ -136,7 +139,10 @@ class PulseMonitor {
     const p99LagMs = Number((this.histogram.percentile(99) / 1e6).toFixed(2));
     this.histogram.reset();
 
-    const probes = await this.#probeEndpoints();
+    const [probes, ports] = await Promise.all([
+      this.#probeEndpoints(),
+      scanPorts(this.ports, { timeoutMs: this.portTimeoutMs }),
+    ]);
     const disks = this.#checkDisks();
     const watchedPids = this.#checkPids();
 
@@ -147,6 +153,7 @@ class PulseMonitor {
     if (probes.some((p) => !p.ok)) alerts.push("ENDPOINT_DOWN");
     if (disks.some((d) => !d.ok || d.usedPercent > this.thresholds.diskPercent)) alerts.push("HIGH_DISK");
     if (watchedPids.some((p) => !p.alive)) alerts.push("PROCESS_DOWN");
+    if (ports.some((pt) => !pt.open)) alerts.push("PORT_CLOSED");
 
     const snapshot = {
       timestamp: new Date().toISOString(),
@@ -169,6 +176,7 @@ class PulseMonitor {
       },
       disks,
       watchedPids,
+      ports,
       probes,
     };
 

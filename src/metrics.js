@@ -68,6 +68,23 @@ function formatPrometheus(snap) {
     }
   }
 
+  if (snap.ports && snap.ports.length) {
+    lines.push(
+      "# HELP nano_pulse_port_open TCP/UDP target port state (1 = OPEN, 0 = CLOSED/TIMEOUT)",
+      "# TYPE nano_pulse_port_open gauge"
+    );
+    for (const pt of snap.ports) {
+      lines.push(`nano_pulse_port_open{target="${escapeLabel(pt.target)}",protocol="${escapeLabel(pt.protocol)}"} ${pt.open ? 1 : 0}`);
+    }
+    lines.push(
+      "# HELP nano_pulse_port_latency_ms TCP/UDP socket probe latency in milliseconds",
+      "# TYPE nano_pulse_port_latency_ms gauge"
+    );
+    for (const pt of snap.ports) {
+      lines.push(`nano_pulse_port_latency_ms{target="${escapeLabel(pt.target)}",protocol="${escapeLabel(pt.protocol)}"} ${pt.latencyMs}`);
+    }
+  }
+
   return lines.join("\n") + "\n";
 }
 

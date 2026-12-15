@@ -1,6 +1,6 @@
 {
   "name": "nano-pulse-monitor",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Real-time zero-dependency system telemetry and HTTP endpoint monitor",
   "main": "src/app.js",
   "scripts": {

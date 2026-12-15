@@ -8,6 +8,7 @@ const { values } = parseArgs({
     port: { type: 'string', short: 'p' },
     interval: { type: 'string', short: 'i' },
     endpoints: { type: 'string', short: 'e' },
+    ports: { type: 'string' },
     disks: { type: 'string', short: 'd' },
     pids: { type: 'string' },
     webhook: { type: 'string', short: 'w' },
@@ -27,6 +28,7 @@ Options:
   -p, --port <number>       HTTP port (default: 3000 or PORT env)
   -i, --interval <ms>       Sampling interval in ms (default: 1000)
   -e, --endpoints <urls>    Comma-separated HTTP URLs to probe
+      --ports <targets>     Comma-separated TCP/UDP ports (e.g. 3000,udp://127.0.0.1:5353)
   -d, --disks <paths>       Comma-separated filesystem paths (default: /)
       --pids <ids>          Comma-separated process IDs to watch
   -w, --webhook <url>       Webhook URL for TRIGGERED/RESOLVED alerts
@@ -59,6 +61,7 @@ async function main() {
   const port = Number(values.port || process.env.PORT || 3000);
   const intervalMs = Number(values.interval || process.env.INTERVAL_MS || 1000);
   const endpoints = splitCsv(values.endpoints || process.env.ENDPOINTS);
+  const ports = splitCsv(values.ports || process.env.WATCH_PORTS);
   const diskPaths = splitCsv(values.disks || process.env.DISK_PATHS || '/');
   const pids = splitCsv(values.pids || process.env.WATCH_PIDS).map(Number);
   const webhookUrl = values.webhook || process.env.WEBHOOK_URL || null;
@@ -68,6 +71,7 @@ async function main() {
   const { monitor, server } = createPulseServer({
     intervalMs,
     endpoints,
+    ports,
     diskPaths,
     pids,
     webhookUrl,
@@ -93,6 +97,10 @@ async function main() {
       if (snap.watchedPids.length) {
         const pidStr = snap.watchedPids.map((p) => `PID ${p.pid}: ${p.alive ? `UP (${p.rssMb ?? '?'}MB)` : 'DOWN'}`).join(' | ');
         console.log(`PIDs    : ${pidStr}`);
+      }
+      if (snap.ports && snap.ports.length) {
+        const portStr = snap.ports.map((pt) => `${pt.target} -> ${pt.status} (${pt.latencyMs}ms)`).join(" | ");
+        console.log(`Ports   : ${portStr}`);
       }
       if (snap.probes.length) {
         console.log('Endpoints:');
