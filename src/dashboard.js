@@ -3,7 +3,7 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>nano-pulse-monitor v1.2.0</title>
+  <title>nano-pulse-monitor v1.3.0</title>
   <style>
     :root { --bg: #0d1117; --card: #161b22; --border: #30363d; --text: #e6edf3; --muted: #8b949e; --ok: #3fb950; --warn: #f85149; --accent: #58a6ff; }
     * { box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
@@ -32,7 +32,7 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
 <body>
   <header>
     <div>
-      <strong style="font-size:18px;">NANO PULSE MONITOR <span style="color:var(--muted);font-size:13px;">v1.2.0</span></strong>
+      <strong style="font-size:18px;">NANO PULSE MONITOR <span style="color:var(--muted);font-size:13px;">v1.3.0</span></strong>
       <div class="sub" id="ts">Connecting to /events stream...</div>
     </div>
     <div class="meta">

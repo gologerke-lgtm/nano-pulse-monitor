@@ -1,9 +1,11 @@
-# nano-pulse-monitor v1.2.0
+# nano-pulse-monitor v1.3.0
 
-Real-time, low-overhead system, process, disk, and HTTP endpoint telemetry monitor with Server-Sent Events (SSE), cooldown-deduplicated webhook alerting, and a live SVG sparkline dashboard.
+Real-time, low-overhead system, process, disk, and HTTP endpoint telemetry monitor with Server-Sent Events (SSE), bounded time-series history, cooldown-deduplicated webhook alerting, rotating NDJSON logging, and a live SVG sparkline dashboard.
 
 ## Features
 - **System & Process Telemetry**: CPU %, load average, system memory, RSS, V8 heap usage, and event-loop p99 lag (`perf_hooks`).
+- **Bounded Time-Series Ring Buffer**: O(1) circular buffer (`RingBuffer`) storing recent snapshots in memory, hydrating dashboard sparklines on load, and serving summary stats via `/api/history`.
+- **Rotating NDJSON Logger & CLI Replay**: Stream snapshots to size-rotated NDJSON logs (`--log-file`) and inspect historical peaks or alert transitions offline (`--replay`).
 - **Filesystem Disk Monitoring**: Native `fs.statfsSync` usage and free space checks across configurable mount paths (`HIGH_DISK` alert).
 - **External PID Tracking**: Live process liveness and `/proc/[pid]/statm` RSS memory tracking (`PROCESS_DOWN` alert).
 - **HTTP Endpoint Probes**: Concurrent latency and status checks with `AbortSignal.timeout` (`ENDPOINT_DOWN` alert).
@@ -13,7 +15,7 @@ Real-time, low-overhead system, process, disk, and HTTP endpoint telemetry monit
 ## Quick Start
 
 ```bash
-node bin/cli.js --port 3000 --disks / --pids $$ --endpoints https://example.com
+node bin/cli.js --port 3000 --disks / --pids $$ --endpoints https://example.com --log-file ./logs/pulse.ndjson
 ```
 
 ### CLI Options
@@ -25,17 +27,23 @@ node bin/cli.js --port 3000 --disks / --pids $$ --endpoints https://example.com
 | `-d, --disks` | `DISK_PATHS` | `"/"` | Comma-separated mount paths to monitor |
 | `--pids` | `WATCH_PIDS` | `""` | Comma-separated process IDs to watch |
 | `-w, --webhook` | `WEBHOOK_URL` | `""` | Webhook URL for alert transitions |
-| `--json` | — | `false` | Stream newline-delimited JSON to stdout |
+| `-l, --log-file` | `LOG_FILE` | `""` | Append rotating NDJSON telemetry snapshots to file |
+| `-r, --replay` | — | `""` | Replay and summarize an NDJSON telemetry log file |
+| `--alerts-only` | — | `false` | Filter `--replay` output to snapshots with alerts |
+| `--limit` | — | — | Show only the last N records during `--replay` |
+| `--json` | — | `false` | Stream newline-delimited JSON (or JSON replay output) |
 
 ## HTTP Endpoints
-- `GET /` — Live HTML + SVG sparkline dashboard
+- `GET /` — Live HTML + SVG sparkline dashboard (hydrated from `/api/history`)
 - `GET /events` — Server-Sent Events (`text/event-stream`) live telemetry stream
 - `GET /health` — Latest JSON snapshot (`200` when `HEALTHY`, `503` when `DEGRADED`)
+- `GET /api/history?limit=60` — Bounded chronological snapshots and `min`/`max`/`avg` summary stats
 - `GET /alerts` — Active alerts and recent `TRIGGERED`/`RESOLVED` event history
 - `GET /metrics` — Prometheus-compatible (`text/plain; version=0.0.4`) metrics exposition
 
-## Testing
+## Testing & Benchmarks
 ```bash
 npm test
 npm run stress
+node bench/ring-buffer.bench.js
 ```
