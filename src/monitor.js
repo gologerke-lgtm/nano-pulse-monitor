@@ -1,3 +1,4 @@
+const { NetworkMonitor } = require("./net-monitor");
 const { scanPorts } = require("./port-scanner");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -9,6 +10,7 @@ class PulseMonitor {
     this.endpoints = options.endpoints || [];
     this.ports = options.ports || [];
     this.portTimeoutMs = options.portTimeoutMs || 800;
+    this.networkMonitor = new NetworkMonitor({ interfaces: options.interfaces, includeLoopback: options.includeLoopback });
     this.diskPaths = options.diskPaths || ["/"];
     this.pids = (options.pids || []).map(Number).filter(Boolean);
     this.thresholds = {
@@ -139,6 +141,7 @@ class PulseMonitor {
     const p99LagMs = Number((this.histogram.percentile(99) / 1e6).toFixed(2));
     this.histogram.reset();
 
+    const network = this.networkMonitor.sample();
     const [probes, ports] = await Promise.all([
       this.#probeEndpoints(),
       scanPorts(this.ports, { timeoutMs: this.portTimeoutMs }),
@@ -176,6 +179,7 @@ class PulseMonitor {
       },
       disks,
       watchedPids,
+      network,
       ports,
       probes,
     };

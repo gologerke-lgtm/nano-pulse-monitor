@@ -85,6 +85,12 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     </div>
   </div>
 
+  <h3 class="section-title">Network Interfaces (RX / TX)</h3>
+  <table>
+    <thead><tr><th>Interface</th><th>RX Rate</th><th>TX Rate</th><th>Total (RX / TX)</th></tr></thead>
+    <tbody id="net-ifaces"><tr><td colspan="4" style="color:var(--muted)">Sampling /proc/net/dev...</td></tr></tbody>
+  </table>
+
   <h3 class="section-title">TCP/UDP Port Scanner</h3>
   <table>
     <thead><tr><th>Target</th><th>Status</th><th>Latency</th></tr></thead>
@@ -162,6 +168,12 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
         const bar = document.getElementById('disk-bar');
         bar.style.width = Math.min(primary.usedPercent, 100) + '%';
         bar.style.background = primary.usedPercent > 90 ? 'var(--warn)' : 'var(--ok)';
+      }
+
+      if (d.network && d.network.interfaces && d.network.interfaces.length) {
+        document.getElementById('net-ifaces').innerHTML = d.network.interfaces.map(nic =>
+          '<tr><td>' + nic.name + '</td><td style="color:var(--ok)">' + nic.rxKBps + ' KB/s</td><td>' + nic.txKBps + ' KB/s</td><td style="color:var(--muted)">' + nic.rxMbTotal + ' / ' + nic.txMbTotal + ' MB</td></tr>'
+        ).join('');
       }
 
       if (d.ports && d.ports.length) {

@@ -9,6 +9,7 @@ const { values } = parseArgs({
     interval: { type: 'string', short: 'i' },
     endpoints: { type: 'string', short: 'e' },
     ports: { type: 'string' },
+    ifaces: { type: 'string' },
     disks: { type: 'string', short: 'd' },
     pids: { type: 'string' },
     webhook: { type: 'string', short: 'w' },
@@ -29,6 +30,7 @@ Options:
   -i, --interval <ms>       Sampling interval in ms (default: 1000)
   -e, --endpoints <urls>    Comma-separated HTTP URLs to probe
       --ports <targets>     Comma-separated TCP/UDP ports (e.g. 3000,udp://127.0.0.1:5353)
+      --ifaces <names>      Comma-separated network interfaces (default: all non-loopback)
   -d, --disks <paths>       Comma-separated filesystem paths (default: /)
       --pids <ids>          Comma-separated process IDs to watch
   -w, --webhook <url>       Webhook URL for TRIGGERED/RESOLVED alerts
@@ -62,6 +64,7 @@ async function main() {
   const intervalMs = Number(values.interval || process.env.INTERVAL_MS || 1000);
   const endpoints = splitCsv(values.endpoints || process.env.ENDPOINTS);
   const ports = splitCsv(values.ports || process.env.WATCH_PORTS);
+  const interfaces = splitCsv(values.ifaces || process.env.NET_IFACES);
   const diskPaths = splitCsv(values.disks || process.env.DISK_PATHS || '/');
   const pids = splitCsv(values.pids || process.env.WATCH_PIDS).map(Number);
   const webhookUrl = values.webhook || process.env.WEBHOOK_URL || null;
@@ -72,6 +75,7 @@ async function main() {
     intervalMs,
     endpoints,
     ports,
+    interfaces,
     diskPaths,
     pids,
     webhookUrl,
@@ -89,6 +93,9 @@ async function main() {
       console.log(`CPU/Load: ${snap.process.cpuPercent}% | Load: ${snap.system.loadAvg.join(', ')}`);
       console.log(`Memory  : ${snap.system.memPercent}% sys | ${snap.process.rssMb} MB RSS (${snap.process.heapUsedMb}/${snap.process.heapTotalMb} MB heap)`);
       console.log(`Loop Lag: ${snap.process.eventLoopP99Ms} ms (p99)`);
+      if (snap.network) {
+        console.log(`Network : RX ${snap.network.totalRxKBps} KB/s | TX ${snap.network.totalTxKBps} KB/s`);
+      }
 
       if (snap.disks.length) {
         const diskStr = snap.disks.map((d) => `${d.path} ${d.usedPercent}% (${d.freeGb}GB free)`).join(' | ');

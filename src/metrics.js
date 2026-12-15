@@ -85,6 +85,23 @@ function formatPrometheus(snap) {
     }
   }
 
+  if (snap.network && Array.isArray(snap.network.interfaces)) {
+    lines.push(
+      "# HELP nano_pulse_net_rx_kbps Network interface receive rate in KB/s",
+      "# TYPE nano_pulse_net_rx_kbps gauge"
+    );
+    for (const nic of snap.network.interfaces) {
+      lines.push(`nano_pulse_net_rx_kbps{interface="${escapeLabel(nic.name)}"} ${nic.rxKBps}`);
+    }
+    lines.push(
+      "# HELP nano_pulse_net_tx_kbps Network interface transmit rate in KB/s",
+      "# TYPE nano_pulse_net_tx_kbps gauge"
+    );
+    for (const nic of snap.network.interfaces) {
+      lines.push(`nano_pulse_net_tx_kbps{interface="${escapeLabel(nic.name)}"} ${nic.txKBps}`);
+    }
+  }
+
   return lines.join("\n") + "\n";
 }
 
