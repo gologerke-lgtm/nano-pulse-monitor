@@ -1,3 +1,4 @@
+const { probeAllModels } = require('./ai-probe');
 const http = require("node:http");
 const { PulseMonitor } = require("./monitor");
 const { AlertManager } = require("./alerts");
@@ -71,7 +72,21 @@ function createPulseServer(options = {}) {
       return;
     }
 
-    if (req.url === "/health") {
+    
+  if (req.method === 'GET' && req.url === '/api/ai-models') {
+    probeAllModels()
+      .then((report) => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(report, null, 2));
+      })
+      .catch((err) => {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: err.message }));
+      });
+    return;
+  }
+
+  if (req.url === "/health") {
       if (!latest) {
         res.writeHead(503, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ status: "INITIALIZING" }));
