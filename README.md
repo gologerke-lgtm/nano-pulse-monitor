@@ -56,7 +56,7 @@ node bench/ring-buffer.bench.js
 
 ### Endpoints & CLI
 - `GET /api/ai-models` — Probes all configured AI endpoints concurrently, updates rolling `min`/`avg`/`max` latency stats, and evaluates alert thresholds.
-- `node src/cli.js --ai-models` — Runs a one-off terminal latency benchmark table.
+- `node bin/cli.js --ai-models` — Runs a one-off terminal latency benchmark table.
 
 ### Alert Configuration
 - `AI_LATENCY_THRESHOLD_MS` — TTFB spike threshold in milliseconds (default: `900`).
