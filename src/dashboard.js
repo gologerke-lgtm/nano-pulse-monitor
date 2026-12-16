@@ -236,6 +236,51 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       try { render(JSON.parse(e.data)); } catch (_) {}
     };
   </script>
+
+<div id="ai-models-box" style="max-width:1400px;margin:16px auto;padding:16px;border:1px solid #1e293b;border-radius:8px;background:#0b1220;color:#e2e8f0;font-family:monospace">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+    <span style="font-size:11px;letter-spacing:0.08em;color:#94a3b8;text-transform:uppercase">AI FRONTIER ENDPOINT LATENCY (30-SAMPLE ROLLING)</span>
+    <span id="ai-fastest" style="color:#38bdf8;font-size:12px">Probing...</span>
+  </div>
+  <div id="ai-list" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;font-size:13px">Loading...</div>
+</div>
+<script>
+function renderAISparkline(samples, isUp) {
+  const pts = (samples || []).filter(v => typeof v === 'number');
+  if (!pts.length) return '<svg width="96" height="22"></svg>';
+  const w = 96, h = 22, pad = 2;
+  const min = Math.min(...pts), max = Math.max(...pts), span = Math.max(max - min, 1);
+  const coords = pts.map((v, i) => {
+    const x = pts.length === 1 ? w / 2 : pad + (i / (pts.length - 1)) * (w - pad * 2);
+    const y = h - pad - ((v - min) / span) * (h - pad * 2);
+    return x.toFixed(1) + ',' + y.toFixed(1);
+  }).join(' ');
+  const color = isUp ? '#38bdf8' : '#f87171';
+  const last = coords.split(' ').pop().split(',');
+  return '<svg width="' + w + '" height="' + h + '" style="background:#0f172a;border-radius:4px">' +
+    (pts.length > 1 ? '<polyline fill="none" stroke="' + color + '" stroke-width="1.6" points="' + coords + '"/>' : '') +
+    '<circle cx="' + last[0] + '" cy="' + last[1] + '" r="2.3" fill="' + color + '"/></svg>';
+}
+async function refreshAIModels() {
+  try {
+    const res = await fetch('/api/ai-models');
+    const data = await res.json();
+    document.getElementById('ai-fastest').textContent = 'Fastest: ' + data.fastest + ' (limit ' + (data.thresholdMs || 900) + 'ms)';
+    document.getElementById('ai-list').innerHTML = data.models.map(m => {
+      const badge = m.status === 'UP' ? '<span style="color:#4ade80">[UP]</span>' : '<span style="color:#f87171">[' + m.status + ']</span>';
+      const stats = m.avgMs !== null ? 'min ' + m.minMs + ' / avg ' + m.avgMs + ' / max ' + m.maxMs + ' ms' : 'no samples';
+      return '<div style="display:flex;justify-content:space-between;align-items:center;padding:10px;border:1px solid #1e293b;border-radius:6px;background:#0f172a80">' +
+        '<div>' + badge + ' <strong>' + m.name + '</strong><br><span style="color:#64748b;font-size:11px">' + stats + '</span></div>' +
+        '<div style="display:flex;align-items:center;gap:8px">' + renderAISparkline(m.samples, m.status === 'UP') +
+        '<b style="min-width:56px;text-align:right">' + (m.ttfbMs !== null ? m.ttfbMs + ' ms' : 'N/A') + '</b></div></div>';
+    }).join('');
+  } catch (e) {
+    document.getElementById('ai-list').textContent = 'Probe error: ' + e.message;
+  }
+}
+refreshAIModels();
+setInterval(refreshAIModels, 10000);
+</script>
 </body>
 </html>`;
 
