@@ -49,3 +49,17 @@ npm test
 npm run stress
 node bench/ring-buffer.bench.js
 ```
+
+## AI Frontier Endpoint Profiler & Alerts
+
+`nano-pulse-monitor` includes a zero-dependency latency profiler (`src/ai-probe.js`) and alert engine (`src/ai-alerts.js`) that tracks Time-to-First-Byte (TTFB) across major AI providers (`OpenAI`, `Anthropic`, `Google`, `DeepSeek`) with a 30-sample rolling history and live SVG sparklines on the dashboard.
+
+### Endpoints & CLI
+- `GET /api/ai-models` — Probes all configured AI endpoints concurrently, updates rolling `min`/`avg`/`max` latency stats, and evaluates alert thresholds.
+- `node src/cli.js --ai-models` — Runs a one-off terminal latency benchmark table.
+
+### Alert Configuration
+- `AI_LATENCY_THRESHOLD_MS` — TTFB spike threshold in milliseconds (default: `900`).
+- `AI_ALERT_COOLDOWN_MS` — Minimum cooldown between repeated alerts per endpoint in milliseconds (default: `60000`).
+- `AI_ALERT_WEBHOOK_URL` — Optional HTTP/HTTPS webhook URL to receive `TRIGGERED` and `RESOLVED` JSON payloads.
+- `AI_DESKTOP_ALERTS` — Set to `false` to disable native desktop notifications (enabled by default).
