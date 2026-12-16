@@ -29,6 +29,32 @@ const DEFAULT_ENDPOINTS = [
   },
 ];
 
+const MAX_HISTORY = 30;
+const latencyHistory = new Map();
+
+function recordSample(id, ttfbMs) {
+  if (!latencyHistory.has(id)) {
+    latencyHistory.set(id, []);
+  }
+  const list = latencyHistory.get(id);
+  list.push(ttfbMs);
+  if (list.length > MAX_HISTORY) {
+    list.shift();
+  }
+  const valid = list.filter((v) => typeof v === 'number');
+  if (valid.length === 0) {
+    return { samples: [...list], minMs: null, maxMs: null, avgMs: null };
+  }
+  const minMs = Math.min(...valid);
+  const maxMs = Math.max(...valid);
+  const avgMs = Math.round(valid.reduce((sum, n) => sum + n, 0) / valid.length);
+  return { samples: [...list], minMs, maxMs, avgMs };
+}
+
+function clearHistory() {
+  latencyHistory.clear();
+}
+
 function probeEndpoint(target, timeoutMs = 5000) {
   return new Promise((resolve) => {
     const start = performance.now();
@@ -65,6 +91,7 @@ function probeEndpoint(target, timeoutMs = 5000) {
         res.on('end', () => {
           const totalMs = Math.round(performance.now() - start);
           const reachable = res.statusCode < 500;
+          const stats = recordSample(target.id, ttfb);
           resolve({
             id: target.id,
             name: target.name,
@@ -73,6 +100,7 @@ function probeEndpoint(target, timeoutMs = 5000) {
             authenticated: Boolean(apiKey && res.statusCode === 200),
             ttfbMs: ttfb,
             totalMs,
+            ...stats,
             checkedAt: new Date().toISOString(),
           });
         });
@@ -81,6 +109,7 @@ function probeEndpoint(target, timeoutMs = 5000) {
 
     req.on('timeout', () => {
       req.destroy();
+      const stats = recordSample(target.id, null);
       resolve({
         id: target.id,
         name: target.name,
@@ -89,11 +118,13 @@ function probeEndpoint(target, timeoutMs = 5000) {
         authenticated: false,
         ttfbMs: null,
         totalMs: timeoutMs,
+        ...stats,
         checkedAt: new Date().toISOString(),
       });
     });
 
     req.on('error', (err) => {
+      const stats = recordSample(target.id, null);
       resolve({
         id: target.id,
         name: target.name,
@@ -103,6 +134,7 @@ function probeEndpoint(target, timeoutMs = 5000) {
         ttfbMs: null,
         totalMs: Math.round(performance.now() - start),
         error: err.code || err.message,
+        ...stats,
         checkedAt: new Date().toISOString(),
       });
     });
@@ -127,4 +159,9 @@ async function probeAllModels(endpoints = DEFAULT_ENDPOINTS, timeoutMs = 5000) {
   };
 }
 
-module.exports = { probeEndpoint, probeAllModels, DEFAULT_ENDPOINTS };
+module.exports = {
+  probeEndpoint,
+  probeAllModels,
+  clearHistory,
+  DEFAULT_ENDPOINTS,
+};
