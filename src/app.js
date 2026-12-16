@@ -1,3 +1,5 @@
+const { LatencyAlertManager } = require('./ai-alerts');
+const aiAlerts = new LatencyAlertManager();
 const { probeAllModels } = require('./ai-probe');
 const http = require("node:http");
 const { PulseMonitor } = require("./monitor");
@@ -76,6 +78,8 @@ function createPulseServer(options = {}) {
   if (req.method === 'GET' && req.url === '/api/ai-models') {
     probeAllModels()
       .then((report) => {
+      report.alerts = aiAlerts.evaluate(report.models);
+      report.thresholdMs = aiAlerts.thresholdMs;
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(report, null, 2));
       })
